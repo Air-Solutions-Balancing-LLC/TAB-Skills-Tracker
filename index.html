@@ -1298,7 +1298,7 @@ body.mobile-nav-open{overflow:hidden}
             <div class="report-head">
               <button type="button" class="report-toggle" id="report-toggle-nebb" aria-expanded="false" aria-label="Show or hide report table" onclick="toggleReportTable('nebb')"><span class="admin-sec-chevron">▼</span></button>
               <div class="report-head-main">
-                <div class="report-title">NEBB Certified</div>
+                <div class="report-title">NEBB Certificates and Resumes</div>
                 <div class="report-meta">Report date: <span id="admin-nebb-report-date-label">—</span> · <span id="admin-nebb-count-label">NEBB Certified Techs: — · Certified Professionals: —</span></div>
               </div>
               <div class="report-actions">
@@ -1743,7 +1743,7 @@ body.mobile-nav-open{overflow:hidden}
           <button type="button" class="mobile-menu-btn" onclick="toggleMobileNav('pm')" aria-label="Open menu">☰</button>
           <div class="topbar-grow">
             <div class="topbar-title">NEBB CT</div>
-            <div class="topbar-sub">NEBB Certified report for <span id="pm-nebb-region-label">your region</span> — upload, view, and save certification PDFs</div>
+            <div class="topbar-sub">NEBB Certificates and Resumes for <span id="pm-nebb-region-label">your region</span> — upload, view, and save certification PDFs</div>
           </div>
           <button type="button" class="btn" style="background:#4A90D9;padding:7px 12px;font-size:12px" id="pm-nebb-preview-btn" onclick="previewPmNebbReportPdf()">Preview</button>
           <button type="button" class="btn" style="padding:7px 12px;font-size:12px" id="pm-nebb-download-btn" onclick="downloadPmNebbReportPdf()">Download PDF</button>
@@ -4814,7 +4814,7 @@ async function previewPmNebbReportPdf(){
     const iso=pmNebbReportDate?pmNebbReportDate.toISOString().slice(0,10):new Date().toISOString().slice(0,10);
     await ensureJsPdf();
     const doc=buildAdminNebbPdfDoc(rows,fmtDateFull(iso));
-    await openAdminPdfPreview(doc,'NEBB Certified Report Preview',adminNebbPdfFilename(iso));
+    await openAdminPdfPreview(doc,'NEBB Certificates and Resumes Preview',adminNebbPdfFilename(iso));
   }).catch(e=>{
     console.error('PM NEBB report PDF preview failed:',e);
     alert('Could not preview PDF. Please try again.');
@@ -8316,7 +8316,7 @@ async function previewAdminPreBootReportPdf(){
 
 function adminNebbPdfFilename(reportDateIso){
   const iso=reportDateIso||adminTodayIso();
-  const parts=['NEBB-Certified-Report',iso];
+  const parts=['NEBB-Certificates-and-Resumes',iso];
   if(adminNebbRegion)parts.push(adminNebbRegion);
   if(String(adminNebbDeadlineFilter||'all')!=='all')parts.push('under-'+adminNebbDeadlineFilter+'-days');
   if(adminNebbSearch.trim())parts.push('filtered');
@@ -8366,7 +8366,7 @@ function buildAdminNebbPdfDoc(rows,reportDateText){
   doc.setFontSize(16);
   doc.setFont('helvetica','bold');
   doc.setTextColor(27,58,107);
-  doc.text('NEBB Certified',margin,y);
+  doc.text('NEBB Certificates and Resumes',margin,y);
   y+=18;
   doc.setFontSize(10);
   doc.setFont('helvetica','normal');
@@ -8440,7 +8440,7 @@ async function previewAdminNebbReportPdf(){
     const iso=adminReportDateIso(adminNebbReportDate);
     await ensureJsPdf();
     const doc=buildAdminNebbPdfDoc(rows,fmtDateFull(iso));
-    await openAdminPdfPreview(doc,'NEBB Certified Report Preview',adminNebbPdfFilename(iso));
+    await openAdminPdfPreview(doc,'NEBB Certificates and Resumes Preview',adminNebbPdfFilename(iso));
   }).catch(e=>{
     console.error('NEBB report PDF preview failed:',e);
     alert('Could not preview PDF. Please try again.');
