@@ -4253,10 +4253,10 @@ async function assertNebbCertPdfFile(file){
     throw new Error('PNG/JPEG and other image files are not allowed. Upload a PDF only.');
   }
   if(!name.endsWith('.pdf')){
-    throw new Error('Only PDF files are allowed for NEBB certificates.');
+    throw new Error('Only PDF files are allowed.');
   }
   if(type&&type!=='application/pdf'&&type!=='application/x-pdf'){
-    throw new Error('Only PDF files are allowed for NEBB certificates.');
+    throw new Error('Only PDF files are allowed.');
   }
   if(file.size>9*1024*1024)throw new Error('PDF is too large. Use a file under 9 MB.');
   const header=await new Promise((resolve,reject)=>{
@@ -4267,7 +4267,7 @@ async function assertNebbCertPdfFile(file){
   });
   const sig=String.fromCharCode(...header);
   if(sig!=='%PDF-'){
-    throw new Error('That file is not a valid PDF. Upload a PDF certificate only.');
+    throw new Error('That file is not a valid PDF. Upload a PDF only.');
   }
 }
 
@@ -4350,6 +4350,155 @@ async function downloadNebbCertPdf(personId){
   }
 }
 
+let pdfLibLoading=null;
+function ensurePdfLib(){
+  if(window.PDFLib&&window.PDFLib.PDFDocument)return Promise.resolve(window.PDFLib);
+  if(pdfLibLoading)return pdfLibLoading;
+  pdfLibLoading=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='vendor/pdf-lib.min.js';
+    script.onload=()=>{
+      if(window.PDFLib&&window.PDFLib.PDFDocument)resolve(window.PDFLib);
+      else{
+        pdfLibLoading=null;
+        reject(new Error('PDF merge library loaded but PDFLib was not found'));
+      }
+    };
+    script.onerror=()=>{
+      pdfLibLoading=null;
+      reject(new Error('PDF merge library failed to load'));
+    };
+    document.head.appendChild(script);
+  });
+  return pdfLibLoading;
+}
+
+async function uploadNebbResumePdf(personId){
+  const err=nebbReportErrEl();
+  if(err)err.style.display='none';
+  const input=document.getElementById('nebb-resume-file-'+personId);
+  if(!input||!input.files||!input.files.length)return;
+  const file=input.files[0];
+  try{
+    await assertNebbCertPdfFile(file);
+    const safeName=String(file.name||'resume.pdf').replace(/[^\w.\-() ]+/g,'_');
+    const contentBase64=await fileToBase64(file);
+    await rpc('app_admin_save_resume_pdf',{
+      p_person_id:personId,
+      p_file_name:safeName.toLowerCase().endsWith('.pdf')?safeName:'resume.pdf',
+      p_content_base64:contentBase64,
+      p_token:currentToken||null
+    });
+    input.value='';
+    await reloadActiveNebbReport();
+  }catch(e){
+    input.value='';
+    if(err){
+      err.textContent='Could not upload resume PDF. '+(e.message||'Try again.');
+      err.style.display='block';
+    }
+  }
+}
+
+async function fetchNebbResumePdfBlob(personId){
+  const data=await rpc('app_admin_get_resume_pdf',{p_person_id:personId,p_token:currentToken||null});
+  const b64=data&&data.content_base64?String(data.content_base64):'';
+  if(!b64)throw new Error('No resume PDF is uploaded yet.');
+  return {
+    blob:base64ToBlob(b64,data.mime_type||'application/pdf'),
+    fileName:data.file_name||'resume.pdf'
+  };
+}
+
+async function mergeResumeWithCert(resumeBlob,certBlob){
+  const PDFLib=await ensurePdfLib();
+  const out=await PDFLib.PDFDocument.create();
+  const resumeDoc=await PDFLib.PDFDocument.load(await resumeBlob.arrayBuffer(),{ignoreEncryption:true});
+  const resumePages=await out.copyPages(resumeDoc,resumeDoc.getPageIndices());
+  resumePages.forEach(page=>out.addPage(page));
+  let attachedCert=false;
+  if(certBlob){
+    try{
+      const certDoc=await PDFLib.PDFDocument.load(await certBlob.arrayBuffer(),{ignoreEncryption:true});
+      const certPages=await out.copyPages(certDoc,certDoc.getPageIndices());
+      certPages.forEach(page=>out.addPage(page));
+      attachedCert=certPages.length>0;
+    }catch(e){
+      console.warn('Could not attach NEBB certificate to resume',e);
+    }
+  }
+  const bytes=await out.save();
+  return {blob:new Blob([bytes],{type:'application/pdf'}),attachedCert};
+}
+
+function nebbResumePacketName(personId){
+  const row=(adminNebbRows||[]).concat(pmNebbRows||[]).find(r=>String(r.person_id)===String(personId));
+  const name=String(row&&row.name||'Technician').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'')||'Technician';
+  return name+'-Resume-and-NEBB-Certificate.pdf';
+}
+
+async function buildNebbResumePacket(personId){
+  const resume=await fetchNebbResumePdfBlob(personId);
+  let cert=null;
+  try{cert=await fetchNebbCertPdfBlob(personId);}catch(_){cert=null;}
+  const merged=await mergeResumeWithCert(resume.blob,cert&&cert.blob);
+  return {
+    blob:merged.blob,
+    fileName:nebbResumePacketName(personId),
+    attachedCert:merged.attachedCert
+  };
+}
+
+function noteResumePacket(err,attachedCert){
+  if(!err)return;
+  if(attachedCert){err.style.display='none';err.textContent='';return;}
+  err.textContent='Resume opened without a NEBB certificate. Upload the certification PDF to attach it.';
+  err.style.display='block';
+}
+
+async function downloadNebbResumePdf(personId){
+  const err=nebbReportErrEl();
+  if(err)err.style.display='none';
+  try{
+    const {blob,fileName,attachedCert}=await buildNebbResumePacket(personId);
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    noteResumePacket(err,attachedCert);
+  }catch(e){
+    if(err){
+      err.textContent='Could not download resume PDF. '+(e.message||'Try again.');
+      err.style.display='block';
+    }
+  }
+}
+
+async function viewNebbResumePdf(personId){
+  const err=nebbReportErrEl();
+  if(err)err.style.display='none';
+  try{
+    const {blob,attachedCert}=await buildNebbResumePacket(personId);
+    const url=URL.createObjectURL(blob);
+    const win=window.open(url,'_blank','noopener,noreferrer');
+    if(!win){
+      URL.revokeObjectURL(url);
+      throw new Error('Popup blocked. Allow popups to view the resume.');
+    }
+    setTimeout(()=>URL.revokeObjectURL(url),120000);
+    noteResumePacket(err,attachedCert);
+  }catch(e){
+    if(err){
+      err.textContent='Could not view resume PDF. '+(e.message||'Try again.');
+      err.style.display='block';
+    }
+  }
+}
+
 async function viewNebbCertPdf(personId){
   const err=nebbReportErrEl();
   if(err)err.style.display='none';
@@ -4389,6 +4538,16 @@ function buildAdminNebbTableHtml(rows){
         <button type="button" class="btn" style="background:#888" onclick="downloadNebbCertPdf(${r.person_id})" ${r.has_cert_file?'':'disabled'}>Download</button>
       </div>
     `;
+    const resumeInputId='nebb-resume-file-'+r.person_id;
+    const resumeLabel=r.has_resume_file?'Replace':'Upload';
+    const resumeActions=`
+      <div class="nebb-cert-actions">
+        <input type="file" id="${resumeInputId}" accept=".pdf,application/pdf" style="display:none" onchange="uploadNebbResumePdf(${r.person_id})">
+        <button type="button" class="btn" onclick="document.getElementById('${resumeInputId}').click()">${resumeLabel}</button>
+        <button type="button" class="btn" style="background:#0F6E56" onclick="viewNebbResumePdf(${r.person_id})" ${r.has_resume_file?'':'disabled'}>View</button>
+        <button type="button" class="btn" style="background:#888" onclick="downloadNebbResumePdf(${r.person_id})" ${r.has_resume_file?'':'disabled'}>Download</button>
+      </div>
+    `;
     return `<tr>
       <td>${adminEsc(r.name)}</td>
       <td>${adminEsc(String(r.role||'').toUpperCase())}</td>
@@ -4399,6 +4558,7 @@ function buildAdminNebbTableHtml(rows){
       <td>${siteEditor}</td>
       <td class="${deadlineCls}">${adminEsc(deadline)}</td>
       <td>${certActions}</td>
+      <td>${resumeActions}</td>
       <td>
         <div class="nebb-cert-actions">
           <button type="button" class="btn" style="padding:5px 8px;font-size:10px" onclick="saveNebbReportRow(${r.person_id})">Save</button>
@@ -4408,12 +4568,12 @@ function buildAdminNebbTableHtml(rows){
   }).join('');
   return `<table class="report-table nebb-cert-table">
     <colgroup>
-      <col style="width:14%"><col style="width:7%"><col style="width:10%"><col style="width:8%">
-      <col style="width:11%"><col style="width:7%"><col style="width:8%"><col style="width:7%">
-      <col style="width:20%"><col style="width:8%">
+      <col style="width:12%"><col style="width:6%"><col style="width:8%"><col style="width:7%">
+      <col style="width:9%"><col style="width:6%"><col style="width:7%"><col style="width:5%">
+      <col style="width:16%"><col style="width:16%"><col style="width:8%">
     </colgroup>
     <thead><tr>
-      <th>Name</th><th>Role</th><th>Region</th><th>Cert</th><th>Expires</th><th>CECs</th><th>Site Updated</th><th>Days</th><th>Certification PDF</th><th></th>
+      <th>Name</th><th>Role</th><th>Region</th><th>Cert</th><th>Expires</th><th>CECs</th><th>Site Updated</th><th>Days</th><th>Certification PDF</th><th>Resume PDF</th><th></th>
     </tr></thead>
     <tbody>${body}</tbody>
   </table>`;

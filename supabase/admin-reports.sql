@@ -138,7 +138,11 @@ BEGIN
       EXISTS (
         SELECT 1 FROM public.app_person_cert_files f
         WHERE f.person_id = p.id
-      ) AS has_cert_file
+      ) AS has_cert_file,
+      EXISTS (
+        SELECT 1 FROM public.app_person_resume_files r
+        WHERE r.person_id = p.id
+      ) AS has_resume_file
     FROM public.app_people p
     LEFT JOIN public.technicians t ON t.id = p.tech_id
     WHERE (p.role <> 'technician' OR t.deleted_at IS NULL)
