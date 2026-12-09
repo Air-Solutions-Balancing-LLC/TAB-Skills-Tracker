@@ -1,4 +1,4 @@
--- After the seed files, lists resume names that did not match a person.
+-- Lists resume names that did not match a person after the seed files.
 SELECT v.name AS unmatched_resume
 FROM (VALUES
   ('Adam Freeman'),
