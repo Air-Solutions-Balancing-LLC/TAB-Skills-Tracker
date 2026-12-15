@@ -1205,6 +1205,49 @@ body.mobile-nav-open{overflow:hidden}
               </div>
             </div>
           </div>
+          <div class="report-item" id="report-postboot">
+            <div class="report-head">
+              <button type="button" class="report-toggle" id="report-toggle-postboot" aria-expanded="false" aria-label="Show or hide report table" onclick="toggleReportTable('postboot')"><span class="admin-sec-chevron">▼</span></button>
+              <div class="report-head-main">
+                <div class="report-title">Post-Bootcamp Assessment Report</div>
+                <div class="report-meta">Report date: <span id="admin-postboot-report-date-label">—</span> · Weeks in field from Employee start. Rating options: Not Yet (0%) · Observed (35%) · Performed/Assisted (90%) · Can Perform Independently (100%). Only techs with Post-Bootcamp selected. Days in red if never taken or ≥7 days.</div>
+              </div>
+              <div class="report-actions">
+                <button type="button" class="btn" style="background:#888" onclick="loadAdminPostBootReport()">Refresh</button>
+                <button type="button" class="btn" style="background:#4A90D9" id="admin-postboot-preview-btn" onclick="previewAdminPostBootReportPdf()">Preview</button>
+                <button type="button" class="btn" id="admin-postboot-download-btn" onclick="downloadAdminPostBootReportPdf()">Download PDF</button>
+              </div>
+            </div>
+            <div class="report-table-body collapsed" id="report-table-postboot">
+              <div class="err" id="admin-postboot-report-err" style="display:none"></div>
+              <div class="report-filters">
+                <div class="pm-search-wrap">
+                  <input type="search" id="admin-postboot-search" placeholder="Search technicians by name…" autocomplete="off" oninput="onAdminPostBootFilterChange()">
+                </div>
+                <div class="report-filter-field">
+                  <label for="admin-postboot-region">Region</label>
+                  <select id="admin-postboot-region" onchange="onAdminPostBootFilterChange()">
+                    <option value="">All regions</option>
+                    <option value="IM">Intermountain</option>
+                    <option value="KES">KES</option>
+                    <option value="MA">Mid-Atlantic</option>
+                    <option value="MW">Midwest</option>
+                    <option value="National">National</option>
+                    <option value="National-TAB Survey">National-TAB Survey</option>
+                    <option value="NE">New England</option>
+                    <option value="PC">Pacific Coast</option>
+                    <option value="RM">Rocky Mountain</option>
+                    <option value="SE">Southeast</option>
+                    <option value="SW">Southwest</option>
+                  </select>
+                </div>
+              </div>
+              <div class="report-filter-hint" id="admin-postboot-filter-hint"></div>
+              <div class="report-wrap" id="admin-postboot-report-wrap">
+                <div class="admin-empty" style="padding:12px">Loading…</div>
+              </div>
+            </div>
+          </div>
           <div class="report-item" id="report-preboot-tasks">
             <div class="report-head">
               <button type="button" class="report-toggle" id="report-toggle-prebootTasks" aria-expanded="false" aria-label="Show or hide report table" onclick="toggleReportTable('prebootTasks')"><span class="admin-sec-chevron">▼</span></button>
@@ -1615,7 +1658,7 @@ body.mobile-nav-open{overflow:hidden}
         <div class="login-logo">Skills &amp; Categories</div>
         <button type="button" class="btn" style="padding:8px 14px;background:#888" onclick="showPage('pg-admin')">← Back</button>
       </div>
-      <div class="login-sub" style="color:#666">Rename a category, drag skills between categories, and add, edit, or delete skills. Checklist sections (Pre-Bootcamp) are task lists — not scored.</div>
+      <div class="login-sub" style="color:#666">Rename a category, drag skills between categories, and add, edit, or delete skills. Checklist sections (Pre-Bootcamp and Post-Bootcamp) are task lists — not scored.</div>
       <div class="err" id="skills-err"></div>
       <div id="skills-board"></div>
     </div>
@@ -1851,6 +1894,7 @@ body.mobile-nav-open{overflow:hidden}
       </div>
       <div class="sb-assess-wrap">
         <button type="button" class="sb-assess-btn sb-preboot-btn" id="tech-preboot-nav" onclick="openPreBootcampAssessment()">Take Pre-Bootcamp assessment</button>
+        <button type="button" class="sb-assess-btn sb-preboot-btn" id="tech-postboot-nav" onclick="openPostBootcampAssessment()">Take Post-Bootcamp assessment</button>
         <button type="button" class="sb-assess-btn" id="tech-assess-nav" onclick="startQuestionnaire()">Take this month's assessment</button>
         <div class="sb-assess-done" id="tech-assess-done"></div>
       </div>
@@ -1873,6 +1917,7 @@ body.mobile-nav-open{overflow:hidden}
           <div class="topbar-grow"></div>
           <div class="mobile-assess-actions">
             <button type="button" class="mobile-assess-btn mobile-preboot-btn" id="tech-preboot-mobile" onclick="openPreBootcampAssessment()">Pre-Bootcamp</button>
+            <button type="button" class="mobile-assess-btn mobile-preboot-btn" id="tech-postboot-mobile" onclick="openPostBootcampAssessment()">Post-Bootcamp</button>
             <button type="button" class="mobile-assess-btn" id="tech-assess-mobile" onclick="startQuestionnaire()">Assess</button>
           </div>
         </div>
@@ -2407,7 +2452,8 @@ function isPreBootcampRatingSelected(cur,level){
   if(level===0)return !cur;
   return cur===level;
 }
-function isRatedChecklistSection(sec){return sec.checklist_mode==='rated'||sec.key==='pre_bootcamp';}
+function isRatedChecklistSection(sec){return !!(sec&&(sec.checklist_mode==='rated'||sec.key==='pre_bootcamp'||sec.key==='post_bootcamp'));}
+function checklistSectionByKey(key){return (CHECKLIST_SECTIONS||[]).find(s=>s&&s.key===key)||null;}
 function getChecklistRating(completed,code){
   const v=completed&&completed[code];
   if(v===true)return 2;
@@ -2443,12 +2489,12 @@ function checklistProgress(completed){
   const checkboxSecs=CHECKLIST_SECTIONS.filter(s=>!isRatedChecklistSection(s));
   const total=checkboxSecs.reduce((s,sec)=>s+sec.skills.length,0);
   const done=checkboxSecs.reduce((s,sec)=>s+sec.skills.filter(sk=>isChecklistDone(completed,sk.id)).length,0);
-  const ratedSec=CHECKLIST_SECTIONS.find(isRatedChecklistSection);
+  const ratedSec=checklistSectionByKey('pre_bootcamp');
   const ratedPct=ratedSec?sectionRatingPct(completed,ratedSec):0;
   return{done,total,pct:total?Math.round((done/total)*100):0,ratedPct,ratedSec};
 }
 function preBootcampSectionComplete(completed){
-  const sec=CHECKLIST_SECTIONS.find(isRatedChecklistSection);
+  const sec=checklistSectionByKey('pre_bootcamp');
   if(!sec||!(sec.skills||[]).length)return true;
   // Complete when every topic is at Can Perform Independently (100%).
   return sec.skills.every(sk=>getChecklistRating(completed,sk.id)>=3);
@@ -2456,6 +2502,10 @@ function preBootcampSectionComplete(completed){
 function isPreBootcampRequired(t){
   return techRequiredCategoryKeys(t).includes('pre_bootcamp');
 }
+function isPostBootcampRequired(t){
+  return techRequiredCategoryKeys(t).includes('post_bootcamp');
+}
+function isChecklistCategoryKey(key){return key==='pre_bootcamp'||key==='post_bootcamp';}
 function visibleChecklistSections(completed,t,opts){
   opts=opts||{};
   // Pre-Bootcamp is edited only via the Pre-Bootcamp assessment screen, not inline on home.
@@ -2463,7 +2513,7 @@ function visibleChecklistSections(completed,t,opts){
   const pbDone=preBootcampSectionComplete(completed);
   const showPb=isPreBootcampRequired(t)&&!pbDone;
   if(!showPb)return[];
-  return CHECKLIST_SECTIONS.filter(isRatedChecklistSection);
+  return CHECKLIST_SECTIONS.filter(s=>s.key==='pre_bootcamp');
 }
 function renderChecklistItemHtml(sk,completed,sec,readOnly){
   if(isRatedChecklistSection(sec)){
@@ -2527,7 +2577,7 @@ function renderChecklistHtml(completed,opts){
   const bootcampDateLabel=showPb&&bootcampStartDate?` · Bootcamp Start Date: ${fmtDate(bootcampStartDate)}`:'';
   return`<div class="cl-box" id="tech-prebootcamp-box"><div class="cl-box-title">📋 Pre-Bootcamp${bootcampDateLabel}</div><div class="cl-box-sub">${subText}${progNote}</div>${sections}</div>`;
 }
-function ratedChecklistSectionExists(){return CHECKLIST_SECTIONS.some(isRatedChecklistSection);}
+function ratedChecklistSectionExists(){return !!checklistSectionByKey('pre_bootcamp');}
 async function setChecklistRating(code,level){
   try{
     const openKeys=getOpenModKeys();
@@ -2720,6 +2770,7 @@ function updateTechAssessNav(t,readOnly){
   if(done)done.classList.remove('visible');
   if(mobile)mobile.classList.remove('visible');
   updateTechPreBootcampNav(t,readOnly);
+  updateTechPostBootcampNav(t,readOnly);
   updateTechViewAssessmentNav(t,readOnly);
   const assessments=t&&t.assessments?t.assessments:[];
   const draft=getAssessmentDraft(t);
@@ -2758,7 +2809,7 @@ function updateTechAssessNav(t,readOnly){
   }
 }
 function preBootcampHasAnyRating(completed){
-  const sec=CHECKLIST_SECTIONS.find(isRatedChecklistSection);
+  const sec=checklistSectionByKey('pre_bootcamp');
   if(!sec)return false;
   return sec.skills.some(sk=>getChecklistRating(completed,sk.id)>0);
 }
@@ -2794,6 +2845,92 @@ function viewPreBootcampAssessment(){
   }
   preBootcampViewOnly=true;
   openPreBootcampAssessment();
+}
+function postBootcampSection(completed){
+  return checklistSectionByKey('post_bootcamp');
+}
+function postBootcampHasAnyRating(completed){
+  const sec=postBootcampSection(completed);
+  if(!sec)return false;
+  return sec.skills.some(sk=>getChecklistRating(completed,sk.id)>0);
+}
+function postBootcampSectionComplete(completed){
+  const sec=postBootcampSection(completed);
+  if(!sec||!(sec.skills||[]).length)return true;
+  return sec.skills.every(sk=>getChecklistRating(completed,sk.id)>=3);
+}
+function shouldShowPostBootcampCta(t){
+  return !!checklistSectionByKey('post_bootcamp')&&isPostBootcampRequired(t);
+}
+function lastPostBootcampDateLabel(t){
+  const raw=t&&(t.post_bootcamp_updated_at||t.post_bootcamp_updated);
+  if(!raw){
+    const completed=parseChecklistCompleted(t&&(t.checklist_completed||currentChecklist));
+    return postBootcampHasAnyRating(completed)?'In progress':'Not taken yet';
+  }
+  const d=String(raw).slice(0,10);
+  return'Last: '+fmtDateFull(d);
+}
+async function beginPostBootcampFromHome(){
+  if(techViewMode==='readonly'&&techViewBackPage==='pg-admin'&&currentTechData){
+    const t=currentTechData;
+    await editTechFromAdmin(t.id,t.region,t.name);
+    if(techViewMode!=='edit')return;
+  }
+  preBootcampViewOnly=false;
+  openPostBootcampAssessment();
+}
+function viewPostBootcampAssessment(){
+  closeMobileNav();
+  if(!checklistSectionByKey('post_bootcamp')){
+    alert('Post-Bootcamp assessment is not available yet.');
+    return;
+  }
+  preBootcampViewOnly=true;
+  openPostBootcampAssessment();
+}
+function updateTechPostBootcampNav(t,readOnly){
+  const nav=document.getElementById('tech-postboot-nav');
+  const mobile=document.getElementById('tech-postboot-mobile');
+  const homeBtn=document.getElementById('home-postboot-btn');
+  const homeViewBtn=document.getElementById('home-postboot-view-btn');
+  const homeWrap=document.getElementById('home-postboot-action');
+  const homeDate=document.getElementById('home-postboot-date');
+  if(nav)nav.classList.remove('visible');
+  if(mobile)mobile.classList.remove('visible');
+  if(homeWrap)homeWrap.style.display='none';
+  if(homeViewBtn)homeViewBtn.style.display='none';
+  if(!shouldShowPostBootcampCta(t))return;
+  const canEdit=!readOnly||(techViewBackPage==='pg-admin'&&!!userIsAdmin);
+  const completed=parseChecklistCompleted(t&&(t.checklist_completed||currentChecklist));
+  const continuing=postBootcampHasAnyRating(completed)&&!postBootcampSectionComplete(completed);
+  const label=continuing?'Continue Post-Bootcamp':'Take Post-Bootcamp Assessment';
+  const mobileLabel=continuing?'Continue Post-Bootcamp':'Post-Bootcamp';
+  const dateBits=[bootcampDateLabel(t)];
+  const lastPb=lastPostBootcampDateLabel(t);
+  if(lastPb&&lastPb!=='Not taken yet')dateBits.push(lastPb);
+  if(homeViewBtn){
+    homeViewBtn.style.display='';
+    homeViewBtn.disabled=false;
+    homeViewBtn.onclick=viewPostBootcampAssessment;
+  }
+  if(homeBtn&&homeWrap){
+    homeWrap.style.display='flex';
+    homeBtn.textContent=label;
+    homeBtn.disabled=!canEdit;
+    homeBtn.style.opacity=canEdit?'':'0.55';
+    homeBtn.onclick=canEdit?beginPostBootcampFromHome:null;
+    if(homeDate)homeDate.textContent=dateBits.join(' · ');
+  }else if(nav&&canEdit){
+    nav.classList.add('visible');
+    nav.textContent=label;
+    nav.onclick=beginPostBootcampFromHome;
+  }
+  if(mobile&&canEdit){
+    mobile.classList.add('visible');
+    mobile.textContent=mobileLabel;
+    mobile.onclick=beginPostBootcampFromHome;
+  }
 }
 function updateTechPreBootcampNav(t,readOnly){
   const nav=document.getElementById('tech-preboot-nav');
@@ -2862,10 +2999,17 @@ function isTechPreBootcampViewActive(){
   const el=document.getElementById('tech-view-prebootcamp');
   return !!(el&&el.classList.contains('active'));
 }
-function openPreBootcampAssessment(){
+let bootcampAssessKey='pre_bootcamp';
+function bootcampAssessLabel(){
+  return bootcampAssessKey==='post_bootcamp'?'Post-Bootcamp':'Pre-Bootcamp';
+}
+function openBootcampAssessment(key){
+  bootcampAssessKey=key==='post_bootcamp'?'post_bootcamp':'pre_bootcamp';
   closeMobileNav();
   closeTechResultsView({keepView:true});
   ensureSkills().then(()=>{
+    const titleEl=document.querySelector('#tech-view-prebootcamp .topbar-title');
+    if(titleEl)titleEl.textContent='📋 '+bootcampAssessLabel()+' Assessment';
     setTechMainView('tech-view-prebootcamp');
     document.querySelectorAll('#tech-sidebar .sb-nav').forEach(e=>e.classList.remove('active'));
     renderPreBootcampAssessment();
@@ -2874,15 +3018,17 @@ function openPreBootcampAssessment(){
     window.scrollTo(0,0);
   });
 }
+function openPreBootcampAssessment(){openBootcampAssessment('pre_bootcamp');}
+function openPostBootcampAssessment(){openBootcampAssessment('post_bootcamp');}
 function renderPreBootcampAssessment(){
   const wrap=document.getElementById('preboot-content');
   if(!wrap)return;
-  const sec=CHECKLIST_SECTIONS.find(isRatedChecklistSection);
+  const sec=checklistSectionByKey(bootcampAssessKey);
   const t=currentTechData||{};
   const completed=parseChecklistCompleted(t.checklist_completed||currentChecklist);
   const readOnly=techViewMode==='readonly'||!!preBootcampViewOnly;
   if(!sec||!sec.skills.length){
-    wrap.innerHTML=`<div class="q-header"><div class="q-title">Pre-Bootcamp Assessment</div><div class="q-sub">No Pre-Bootcamp tasks are available yet.</div></div>
+    wrap.innerHTML=`<div class="q-header"><div class="q-title">${bootcampAssessLabel()} Assessment</div><div class="q-sub">No ${bootcampAssessLabel()} tasks are available yet.</div></div>
       <div class="q-nav"><button type="button" class="btn btn-outline" onclick="showTechHome()">← Back to My Progress</button></div>`;
     return;
   }
@@ -2916,7 +3062,7 @@ function renderPreBootcampAssessment(){
   }).join('');
   wrap.innerHTML=`
     <div class="q-header">
-      <div class="q-title">Pre-Bootcamp Assessment${bootcampDateLabel}</div>
+      <div class="q-title">${bootcampAssessLabel()} Assessment${bootcampDateLabel}</div>
       <div class="q-sub">Rate each topic — Not Yet (0%), Observed (35%), Performed/Assisted (90%), or Can Perform Independently (100%). These ratings do not affect your monthly skill scores.</div>
       <div class="q-progress"><div class="q-progress-fill" id="preboot-fill" style="width:${fillPct}%"></div></div>
       <div class="q-progress-label" id="preboot-label">${ratedCount} of ${total} topics rated · ${prog}% complete</div>
@@ -3892,7 +4038,7 @@ async function doLogout(){
 // ── Admin: user management ───────────────────────────────────────────────────
 function adminEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
-let adminPeople=[],adminEditId=null,adminReportRows=[],adminReportDate=null,adminReportSearch='',adminReportRegion='',adminPreBootRows=[],adminPreBootReportDate=null,adminPreBootSearch='',adminPreBootRegion='',adminNebbRows=[],adminNebbReportDate=null,adminNebbSearch='',adminNebbRegion='',adminNebbDeadlineFilter='all',adminCtPathRows=[],adminCtPathReportDate=null,adminCtPathSearch='',adminCtPathRegion='';
+let adminPeople=[],adminEditId=null,adminReportRows=[],adminReportDate=null,adminReportSearch='',adminReportRegion='',adminPreBootRows=[],adminPreBootReportDate=null,adminPreBootSearch='',adminPreBootRegion='',adminPostBootRows=[],adminPostBootReportDate=null,adminPostBootSearch='',adminPostBootRegion='',adminNebbRows=[],adminNebbReportDate=null,adminNebbSearch='',adminNebbRegion='',adminNebbDeadlineFilter='all',adminCtPathRows=[],adminCtPathReportDate=null,adminCtPathSearch='',adminCtPathRegion='';
 let pmNebbRows=[],pmNebbReportDate=null,pmNebbSearch='',pmNebbDeadlineFilter='all';
 const ADMIN_REGIONS=[['IM','Intermountain'],['KES','KES'],['MA','Mid-Atlantic'],['MW','Midwest'],['National','National'],['National-TAB Survey','National-TAB Survey'],['NE','New England'],['PC','Pacific Coast'],['RM','Rocky Mountain'],['SE','Southeast'],['SW','Southwest']];
 const ADMIN_NEBB_OPTIONS=[['','Not set'],['NEBB CP','NEBB CP'],['NEBB CT','NEBB CT'],['In Training','In Training']];
@@ -3904,7 +4050,7 @@ const ADMIN_POSITION_OPTIONS=[
   ['KES Install Technician','KES Install Technician']
 ];
 const adminSecOpen={reports:false,ata:false,admins:false,pms:false,techs:false,deleted:false};
-const reportTableOpen={activity:false,preboot:false,prebootTasks:false,nebb:false,ctpath:false};
+const reportTableOpen={activity:false,preboot:false,postboot:false,prebootTasks:false,nebb:false,ctpath:false};
 
 function toggleReportTable(key){
   if(!(key in reportTableOpen))return;
@@ -7816,9 +7962,10 @@ function stampAdminReportDatesToday(){
   const label=fmtDateFull(adminTodayIso());
   adminReportDate=today;
   adminPreBootReportDate=today;
+  adminPostBootReportDate=today;
   adminNebbReportDate=today;
   adminCtPathReportDate=today;
-  ['admin-report-date-label','admin-preboot-report-date-label','admin-preboot-tasks-report-date-label','admin-ctpath-report-date-label','admin-nebb-report-date-label'].forEach(id=>{
+  ['admin-report-date-label','admin-preboot-report-date-label','admin-postboot-report-date-label','admin-preboot-tasks-report-date-label','admin-ctpath-report-date-label','admin-nebb-report-date-label'].forEach(id=>{
     const el=document.getElementById(id);
     if(el)el.textContent=label;
   });
@@ -8314,6 +8461,233 @@ async function previewAdminPreBootReportPdf(){
   });
 }
 
+function filteredAdminPostBootRows(){
+  const q=adminPostBootSearch.trim().toLowerCase();
+  const region=adminPostBootRegion;
+  return sortAdminReportRows(adminPostBootRows).filter(r=>{
+    if(region&&r.region!==region)return false;
+    if(!q)return true;
+    return String(r.name||'').toLowerCase().includes(q);
+  });
+}
+function updateAdminPostBootFilterHint(shown,total){
+  const hint=document.getElementById('admin-postboot-filter-hint');
+  if(!hint)return;
+  if(!total){hint.textContent='';return;}
+  if(shown===total&&!adminPostBootSearch.trim()&&!adminPostBootRegion){
+    hint.textContent=total+' technician'+(total===1?'':'s')+' with Post-Bootcamp selected';
+    return;
+  }
+  hint.textContent='Showing '+shown+' of '+total;
+}
+function onAdminPostBootFilterChange(){
+  const searchEl=document.getElementById('admin-postboot-search');
+  const regionEl=document.getElementById('admin-postboot-region');
+  adminPostBootSearch=searchEl?searchEl.value:'';
+  adminPostBootRegion=regionEl?regionEl.value:'';
+  renderAdminPostBootReport();
+}
+function adminPostBootProgressLabel(r){
+  const never=!r.last_update_date;
+  const pct=r.progress_pct===null||r.progress_pct===undefined?null:Number(r.progress_pct);
+  if(never||pct===0||pct===null||Number.isNaN(pct))return 'Not Yet';
+  return pct+'%';
+}
+function buildAdminPostBootTableHtml(rows){
+  if(!rows.length)return preBootcampRatingLegendHtml()+'<div class="admin-empty" style="padding:12px">No technicians with Post-Bootcamp selected (or none match filters).</div>';
+  const body=rows.map(r=>{
+    const last=r.last_update_date?fmtDate(r.last_update_date):'Not Yet';
+    const days=r.days_since_update;
+    const daysText=days===null||days===undefined?'—':String(days);
+    const daysCls=reportPreBootDaysClass(days);
+    const pct=adminPostBootProgressLabel(r);
+    const weeks=weeksInFieldLabel(r);
+    const boot=r.bootcamp_start_date?fmtDate(r.bootcamp_start_date):'—';
+    const assess=lastAssessmentText(r);
+    return `<tr>
+      <td>${adminEsc(r.name)}</td>
+      <td>${adminEsc(regionLabel(r.region))}</td>
+      <td style="white-space:nowrap">${adminEsc(weeks)}</td>
+      <td>${adminEsc(pct)}</td>
+      <td>${adminEsc(boot)}</td>
+      <td>${adminEsc(assess)}</td>
+      <td>${adminEsc(last)}</td>
+      <td class="${daysCls}">${adminEsc(daysText)}</td>
+    </tr>`;
+  }).join('');
+  return preBootcampRatingLegendHtml()+`<table class="report-table">
+    <thead><tr>
+      <th>Technician</th><th>Region</th><th>Weeks in field</th><th>Progress</th><th>Bootcamp start</th><th>Last assessment</th><th>Last taken</th><th>Days since</th>
+    </tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
+}
+function renderAdminPostBootReport(){
+  const wrap=document.getElementById('admin-postboot-report-wrap');
+  if(!wrap)return;
+  const filtered=filteredAdminPostBootRows();
+  updateAdminPostBootFilterHint(filtered.length,adminPostBootRows.length);
+  wrap.innerHTML=buildAdminPostBootTableHtml(filtered);
+}
+async function loadAdminPostBootReport(){
+  const wrap=document.getElementById('admin-postboot-report-wrap');
+  const err=document.getElementById('admin-postboot-report-err');
+  if(!wrap)return;
+  if(err)err.style.display='none';
+  wrap.innerHTML='<div class="admin-empty" style="padding:12px">Loading…</div>';
+  adminPostBootReportDate=new Date();
+  const dateLabel=document.getElementById('admin-postboot-report-date-label');
+  if(dateLabel)dateLabel.textContent=fmtDateFull(adminReportDateIso(adminPostBootReportDate));
+  try{
+    adminPostBootRows=sortAdminReportRows(await rpc('app_admin_post_bootcamp_report',{})||[]);
+    await attachLastAssessmentDates(adminPostBootRows);
+  }catch(e){
+    wrap.innerHTML='';
+    updateAdminPostBootFilterHint(0,0);
+    if(err){
+      err.textContent='Could not load report. Run supabase/post-bootcamp-report.sql in the Supabase SQL Editor, then click Refresh. '+(e.message||'');
+      err.style.display='block';
+    }
+    return;
+  }
+  renderAdminPostBootReport();
+}
+function adminPostBootPdfFilename(reportDateIso){
+  const iso=reportDateIso||adminTodayIso();
+  const parts=['Post-Bootcamp-Assessment-Report',iso];
+  if(adminPostBootRegion)parts.push(adminPostBootRegion);
+  if(adminPostBootSearch.trim())parts.push('filtered');
+  return parts.join('-')+'.pdf';
+}
+function buildAdminPostBootReportPdfDoc(rows,reportDateText){
+  const lib=window.jspdf;
+  if(!lib||!lib.jsPDF)throw new Error('PDF library not available');
+  const {jsPDF}=lib;
+  const doc=new jsPDF({unit:'pt',format:'letter',orientation:'landscape'});
+  const margin=36;
+  const pageW=doc.internal.pageSize.getWidth();
+  const pageH=doc.internal.pageSize.getHeight();
+  const contentW=pageW-margin*2;
+  let y=margin;
+  const lh=12;
+  const cols=[
+    {key:'name',label:'Technician',w:contentW*0.15},
+    {key:'region',label:'Region',w:contentW*0.09},
+    {key:'weeks',label:'Weeks in field',w:contentW*0.11},
+    {key:'pct',label:'Progress',w:contentW*0.09},
+    {key:'boot',label:'Bootcamp start',w:contentW*0.12},
+    {key:'assess',label:'Last assessment',w:contentW*0.15},
+    {key:'last',label:'Last taken',w:contentW*0.15},
+    {key:'days',label:'Days since',w:contentW*0.14}
+  ];
+  function needPage(h){
+    if(y+h>pageH-margin){doc.addPage();y=margin;return true;}
+    return false;
+  }
+  function drawTableHeader(){
+    needPage(28);
+    doc.setFillColor(27,58,107);
+    doc.rect(margin,y-10,contentW,22,'F');
+    doc.setFontSize(8);
+    doc.setFont('helvetica','bold');
+    doc.setTextColor(255,255,255);
+    let x=margin+4;
+    cols.forEach(c=>{doc.text(c.label,x,y+4,{maxWidth:c.w-8});x+=c.w;});
+    y+=22;
+  }
+  doc.setFontSize(16);
+  doc.setFont('helvetica','bold');
+  doc.setTextColor(27,58,107);
+  doc.text('Post-Bootcamp Assessment Report',margin,y);
+  y+=18;
+  doc.setFontSize(10);
+  doc.setFont('helvetica','normal');
+  doc.setTextColor(70,70,70);
+  const filterNote=[
+    'Report date: '+reportDateText,
+    adminPostBootSearch.trim()?('Search: '+adminPostBootSearch.trim()):'',
+    adminPostBootRegion?('Region: '+regionLabel(adminPostBootRegion)):'',
+    'Weeks in field = weeks since Employee start',
+    'Rating options: '+preBootcampRatingLegendText(),
+    'Only techs with Post-Bootcamp selected · Days red if never or ≥7',
+    'Showing '+rows.length+' technician'+(rows.length===1?'':'s')
+  ].filter(Boolean).join('  ·  ');
+  doc.splitTextToSize(pdfSafeText(filterNote),contentW).forEach(line=>{doc.text(line,margin,y);y+=lh;});
+  y+=10;
+  drawTableHeader();
+  rows.forEach((r,idx)=>{
+    const last=r.last_update_date?fmtDate(r.last_update_date):'Not Yet';
+    const days=r.days_since_update;
+    const daysText=days===null||days===undefined?'—':String(days);
+    const pct=adminPostBootProgressLabel(r);
+    const weeks=weeksInFieldLabel(r);
+    const boot=r.bootcamp_start_date?fmtDate(r.bootcamp_start_date):'—';
+    const assess=lastAssessmentText(r);
+    const values=[
+      pdfSafeText(r.name),
+      pdfSafeText(regionLabel(r.region)),
+      pdfSafeText(weeks),
+      pdfSafeText(pct),
+      pdfSafeText(boot),
+      pdfSafeText(assess),
+      pdfSafeText(last),
+      pdfSafeText(daysText)
+    ];
+    doc.setFontSize(9);
+    const lineSets=values.map((v,i)=>doc.splitTextToSize(v,cols[i].w-8));
+    const rowH=Math.max(...lineSets.map(ls=>ls.length),1)*11+6;
+    if(needPage(rowH+4))drawTableHeader();
+    if(idx%2===0){doc.setFillColor(246,248,252);doc.rect(margin,y-8,contentW,rowH,'F');}
+    let x=margin+4;
+    lineSets.forEach((lines,i)=>{
+      doc.setFont('helvetica',i===0?'bold':'normal');
+      if(i===7){
+        const n=days===null||days===undefined||days===''?null:Number(days);
+        if(n===null||Number.isNaN(n)||n>=7)doc.setTextColor(192,57,43);
+        else doc.setTextColor(15,110,86);
+      }else doc.setTextColor(40,40,40);
+      lines.forEach((line,li)=>{doc.text(line,x,y+li*11,{maxWidth:cols[i].w-8});});
+      x+=cols[i].w;
+    });
+    y+=rowH;
+    doc.setDrawColor(230,230,230);
+    doc.line(margin,y-4,margin+contentW,y-4);
+  });
+  return doc;
+}
+async function downloadAdminPostBootReportPdf(){
+  const rows=filteredAdminPostBootRows();
+  if(!rows.length){
+    alert(adminPostBootRows.length?'No technicians match the current filters.':'Load the report first.');
+    return;
+  }
+  await withAdminPdfBusy('admin-postboot-download-btn','Generating PDF…',async()=>{
+    const reportDateIso=adminReportDateIso(adminPostBootReportDate);
+    await ensureJsPdf();
+    const doc=buildAdminPostBootReportPdfDoc(rows,fmtDateFull(reportDateIso));
+    doc.save(adminPostBootPdfFilename(reportDateIso));
+  }).catch(e=>{
+    console.error('Post-Bootcamp report PDF export failed:',e);
+    alert('Could not create PDF. Please try again.');
+  });
+}
+async function previewAdminPostBootReportPdf(){
+  const rows=filteredAdminPostBootRows();
+  if(!rows.length){
+    alert(adminPostBootRows.length?'No technicians match the current filters.':'Load the report first.');
+    return;
+  }
+  await withAdminPdfBusy('admin-postboot-preview-btn','Preparing…',async()=>{
+    const reportDateIso=adminReportDateIso(adminPostBootReportDate);
+    await ensureJsPdf();
+    const doc=buildAdminPostBootReportPdfDoc(rows,fmtDateFull(reportDateIso));
+    await openAdminPdfPreview(doc,'Post-Bootcamp Assessment Report Preview',adminPostBootPdfFilename(reportDateIso));
+  }).catch(e=>{
+    console.error('Post-Bootcamp report PDF preview failed:',e);
+    alert('Could not preview PDF. Please try again.');
+  });
+}
+
 function adminNebbPdfFilename(reportDateIso){
   const iso=reportDateIso||adminTodayIso();
   const parts=['NEBB-Certificates-and-Resumes',iso];
@@ -8719,6 +9093,8 @@ function openAdmin(){
   adminReportRegion='';
   adminPreBootSearch='';
   adminPreBootRegion='';
+  adminPostBootSearch='';
+  adminPostBootRegion='';
   adminPreBootTasksSearch='';
   adminPreBootTasksRegion='';
   adminPreBootTasksShowNeededOnly=true;
@@ -8731,6 +9107,8 @@ function openAdmin(){
   const reportRegion=document.getElementById('admin-report-region');
   const prebootSearch=document.getElementById('admin-preboot-search');
   const prebootRegion=document.getElementById('admin-preboot-region');
+  const postbootSearch=document.getElementById('admin-postboot-search');
+  const postbootRegion=document.getElementById('admin-postboot-region');
   const prebootTasksSearch=document.getElementById('admin-preboot-tasks-search');
   const prebootTasksRegion=document.getElementById('admin-preboot-tasks-region');
   const nebbSearch=document.getElementById('admin-nebb-search');
@@ -8744,6 +9122,8 @@ function openAdmin(){
   if(reportRegion)reportRegion.value='';
   if(prebootSearch)prebootSearch.value='';
   if(prebootRegion)prebootRegion.value='';
+  if(postbootSearch)postbootSearch.value='';
+  if(postbootRegion)postbootRegion.value='';
   if(prebootTasksSearch)prebootTasksSearch.value='';
   if(prebootTasksRegion)prebootTasksRegion.value='';
   if(nebbSearch)nebbSearch.value='';
@@ -8752,6 +9132,7 @@ function openAdmin(){
   syncPreBootTaskFilterBtn('admin-preboot-tasks-filter-btn',true);
   reportTableOpen.activity=false;
   reportTableOpen.preboot=false;
+  reportTableOpen.postboot=false;
   reportTableOpen.prebootTasks=false;
   reportTableOpen.nebb=false;
   ataAdminSearch='';ataAdminRegion='';ataAdminStatusFilter='';ataAdminRosterFilter='active';ataSelected={};
@@ -8771,7 +9152,7 @@ function openAdmin(){
   initAdminSections();
   initReportTables();
   stampAdminReportDatesToday();
-  Promise.all([loadAdminLists(),loadAdminActivityReport(),loadAdminPreBootReport(),loadAdminPreBootTasksReport(),loadAdminCtPathReport(),loadAdminNebbReport(),ataLoadAdmin()]);
+  Promise.all([loadAdminLists(),loadAdminActivityReport(),loadAdminPreBootReport(),loadAdminPostBootReport(),loadAdminPreBootTasksReport(),loadAdminCtPathReport(),loadAdminNebbReport(),ataLoadAdmin()]);
 }
 
 async function loadAdminLists(){
@@ -10050,6 +10431,7 @@ function employmentTenureMonths(t){
 }
 const PROFICIENCY_CATEGORY_OPTIONS=[
   {key:'pre_bootcamp',label:'Pre-Bootcamp',emoji:'🎒'},
+  {key:'post_bootcamp',label:'Post-Bootcamp',emoji:'📋'},
   {key:'safety',label:'Core Values + Math Skills',emoji:'🛡️'},
   {key:'safety_instruments',label:'Safety and Instruments',emoji:'🧰'},
   {key:'basic',label:'Basic TAB Skills (0–3 months)',emoji:'🟩'},
@@ -10109,7 +10491,7 @@ function checklistCategoryPct(t,key){
   return sectionRatingPct(completed,sec);
 }
 function categoryPctForOverall(t,assessment,key){
-  if(key==='pre_bootcamp')return checklistCategoryPct(t,key);
+  if(isChecklistCategoryKey(key))return checklistCategoryPct(t,key);
   const cat=SKILL_CATS.find(c=>c.skey===key);
   if(!cat||!assessment)return null;
   return categoryCombinedPct(assessment,cat);
@@ -10190,8 +10572,8 @@ function buildTechAssessHistoryHtml(t,assessments){
 function requiredAssessmentSections(t){
   const custom=parseRequiredCategories(t&&t.required_categories);
   if(custom!==null){
-    const checklist=custom.filter(k=>k==='pre_bootcamp');
-    const rated=custom.filter(k=>k!=='pre_bootcamp');
+    const checklist=custom.filter(isChecklistCategoryKey);
+    const rated=custom.filter(k=>!isChecklistCategoryKey(k));
     return{
       all:false,
       rated,
@@ -11474,7 +11856,7 @@ let adminPreBootTasksRegion='';
 /** Pre-Bootcamp mastery scale is 0–3; level 3 = Can Perform Independently (4th / top level). Needed = not yet at 3. */
 function isPreBootTaskNeeded(level){return Number(level||0)<3;}
 function pmPreBootSkillRows(completed){
-  const sec=(CHECKLIST_SECTIONS||[]).find(isRatedChecklistSection);
+  const sec=checklistSectionByKey('pre_bootcamp');
   if(!sec||!(sec.skills||[]).length)return[];
   return sec.skills.map(sk=>{
     const level=getChecklistRating(completed,sk.id);
@@ -12846,6 +13228,7 @@ function renderTechHome(t,opts){
   const tenure=yearsEmployedText(t);
   // Take Assessment + Pre-Bootcamp on the right; View links sit under Years employed.
   const showPreBoot=shouldShowPreBootcampCta(t);
+  const showPostBoot=shouldShowPostBootcampCta(t);
   const hasAssessments=!!(assessments&&assessments.length);
   const tenureHtml=`<div class="tech-tenure-info">
     <div class="tech-tenure-meta-col">
@@ -12857,6 +13240,7 @@ function renderTechHome(t,opts){
       </div>
       <div class="tech-tenure-view-links">
         <button type="button" class="admin-chrome-btn" id="home-preboot-view-btn" style="${showPreBoot?'':'display:none'}" onclick="viewPreBootcampAssessment()">View Pre-Bootcamp</button>
+        <button type="button" class="admin-chrome-btn" id="home-postboot-view-btn" style="${showPostBoot?'':'display:none'}" onclick="viewPostBootcampAssessment()">View Post-Bootcamp</button>
         <button type="button" class="admin-chrome-btn" id="home-assess-view-btn" ${hasAssessments?'':'disabled'} onclick="viewLatestAssessment()">View Assessment</button>
       </div>
     </div>
@@ -12866,6 +13250,12 @@ function renderTechHome(t,opts){
           <button type="button" class="btn" id="home-preboot-btn" style="background:#0F6E56">Take Pre-Bootcamp Assessment</button>
         </div>
         <div class="tech-tenure-action-date" id="home-preboot-date">${showPreBoot?adminEsc(bootcampDateLabel(t)):''}</div>
+      </div>
+      <div class="tech-tenure-action" id="home-postboot-action" style="${showPostBoot?'':'display:none'}">
+        <div class="tech-tenure-action-btns">
+          <button type="button" class="btn" id="home-postboot-btn" style="background:#0F6E56">Take Post-Bootcamp Assessment</button>
+        </div>
+        <div class="tech-tenure-action-date" id="home-postboot-date">${showPostBoot?adminEsc(bootcampDateLabel(t)):''}</div>
       </div>
       <div class="tech-tenure-action" id="home-assess-action">
         <div class="tech-tenure-action-btns">
