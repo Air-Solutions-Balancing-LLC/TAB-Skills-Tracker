@@ -3205,6 +3205,7 @@ function renderTechCommentsPanel(){
   panel.innerHTML=`${latestHtml}
     <div class="tech-comments-actions">
       <button type="button" class="btn" style="background:#E87722" onclick="startNewTechComment()">New Comment</button>
+      <button type="button" class="admin-chrome-btn" ${hasLatest?'':'disabled'} onclick="mergeEntryIntoTrainingGoal('comment',${hasLatest?latest.id:0})">Merge into Goal</button>
       <button type="button" class="admin-chrome-btn" ${hasLatest?'':'disabled'} onclick="archiveLatestTechComment()">Archive</button>
       <button type="button" class="admin-chrome-btn" style="color:#C0392B;border-color:#f0c0c0" ${hasLatest?'':'disabled'} onclick="deleteLatestTechComment()">Delete</button>
       <button type="button" class="admin-chrome-btn" onclick="openTechCommentHistory()">Comment History</button>
@@ -3345,6 +3346,7 @@ function renderTechCommentHistoryBody(){
       </div>
       <div class="tech-comment-hist-body">${adminEsc(c.body||'')}</div>
       <div class="tech-comment-hist-actions">
+        <button type="button" class="admin-chrome-btn" style="padding:5px 10px;font-size:11px" onclick="mergeEntryIntoTrainingGoal('comment',${c.id})">Merge into Goal</button>
         ${archived
           ?`<button type="button" class="admin-chrome-btn" style="padding:5px 10px;font-size:11px" onclick="archiveTechCommentById(${c.id},false)">Restore</button>`
           :`<button type="button" class="admin-chrome-btn" style="padding:5px 10px;font-size:11px" onclick="archiveTechCommentById(${c.id},true)">Archive</button>`}
@@ -3391,6 +3393,7 @@ function renderTechNotesPanel(){
   panel.innerHTML=`${latestHtml}
     <div class="tech-comments-actions">
       <button type="button" class="btn" style="background:#1B3A6B" onclick="startNewTechNote()">New Note</button>
+      <button type="button" class="admin-chrome-btn" ${hasLatest?'':'disabled'} onclick="mergeEntryIntoTrainingGoal('note',${hasLatest?latest.id:0})">Merge into Goal</button>
       <button type="button" class="admin-chrome-btn" ${hasLatest?'':'disabled'} onclick="archiveLatestTechNote()">Archive</button>
       <button type="button" class="admin-chrome-btn" style="color:#C0392B;border-color:#f0c0c0" ${hasLatest?'':'disabled'} onclick="deleteLatestTechNote()">Delete</button>
       <button type="button" class="admin-chrome-btn" onclick="openTechNoteHistory()">Note History</button>
@@ -3531,6 +3534,7 @@ function renderTechNoteHistoryBody(){
       </div>
       <div class="tech-comment-hist-body">${adminEsc(c.body||'')}</div>
       <div class="tech-comment-hist-actions">
+        <button type="button" class="admin-chrome-btn" style="padding:5px 10px;font-size:11px" onclick="mergeEntryIntoTrainingGoal('note',${c.id})">Merge into Goal</button>
         ${archived
           ?`<button type="button" class="admin-chrome-btn" style="padding:5px 10px;font-size:11px" onclick="archiveTechNoteById(${c.id},false)">Restore</button>`
           :`<button type="button" class="admin-chrome-btn" style="padding:5px 10px;font-size:11px" onclick="archiveTechNoteById(${c.id},true)">Archive</button>`}
@@ -3547,6 +3551,55 @@ function openTechNoteHistory(){
 function closeTechNoteHistory(){
   const modal=document.getElementById('tech-note-history-modal');
   if(modal)modal.classList.remove('visible');
+}
+function trainingGoalEntryById(kind,id){
+  const data=kind==='note'?techNotesData:techCommentsData;
+  if(!data)return null;
+  if(data.latest&&String(data.latest.id)===String(id))return data.latest;
+  return ((data.history)||[]).find(row=>String(row.id)===String(id))||null;
+}
+function refreshTrainingGoalCard(){
+  const card=document.querySelector('.training-focus-card');
+  if(!card||!currentTechData)return;
+  const wasOpen=trainingGoalHistoryOpen;
+  card.outerHTML=renderTrainingFocusHtml(currentTechData);
+  if(!wasOpen)return;
+  trainingGoalHistoryOpen=true;
+  const box=document.getElementById('training-goal-history');
+  if(box)box.style.display='block';
+  loadTrainingGoalHistory();
+}
+function applyTrainingGoalSave(res){
+  if(!currentTechData||!res)return;
+  currentTechData.training_focus=res.training_focus||'';
+  currentTechData.training_goal_start=res.training_goal_start||null;
+  currentTechData.training_goal_end=res.training_goal_end||null;
+  if(currentDetailIdx!==null&&regionTechs[currentDetailIdx]&&String(regionTechs[currentDetailIdx].id)===String(currentTechData.id)){
+    regionTechs[currentDetailIdx].training_focus=currentTechData.training_focus;
+    regionTechs[currentDetailIdx].training_goal_start=currentTechData.training_goal_start;
+    regionTechs[currentDetailIdx].training_goal_end=currentTechData.training_goal_end;
+  }
+  refreshTrainingGoalCard();
+}
+async function mergeEntryIntoTrainingGoal(kind,id){
+  if(!currentTechData||!id)return;
+  const entry=trainingGoalEntryById(kind,id);
+  const label=kind==='note'?'note':'comment';
+  const when=entry&&entry.created_at?fmtDateFull(String(entry.created_at).slice(0,10)):'the day it was added';
+  if(!confirm('Add this '+label+' to Training Goals? The start date will be '+when+'.'))return;
+  try{
+    const res=await rpc('app_merge_into_training_goal',{
+      p_tech_id:currentTechData.id,
+      p_kind:kind,
+      p_entry_id:id,
+      p_token:currentToken||null
+    });
+    applyTrainingGoalSave(res);
+  }catch(e){
+    const msg=e&&e.message||'';
+    alert('Could not add this to Training Goals. '+(msg.includes('app_merge_into_training_goal')?'Run supabase/merge-training-goal.sql in Supabase, then try again.':(msg||'Try again.')));
+    console.error(e);
+  }
 }
 function trainingGoalHistoryToggleHtml(){
   return`<button type="button" class="admin-chrome-btn" style="margin-top:10px;padding:6px 10px;font-size:12px" onclick="toggleTrainingGoalHistory()">Goal history</button>
