@@ -1698,6 +1698,7 @@ body.mobile-nav-open{overflow:hidden}
       <div class="sb-nav-wrap">
         <div class="sb-section">Navigation</div>
         <div class="sb-nav active" id="nav-dashboard" onclick="setPMView('dashboard',this);closeMobileNav()">Dashboard</div>
+        <div class="sb-nav" id="nav-my-progress" style="display:none" onclick="openLeadTechSelfView();closeMobileNav()">My Progress</div>
         <div class="sb-nav" id="nav-alerts" onclick="setPMView('alerts',this);closeMobileNav()">Alerts <span class="sb-badge" id="alert-count">0</span></div>
         <div class="sb-nav" id="nav-compare" onclick="setPMView('compare',this);closeMobileNav()">Compare</div>
         <div class="sb-nav" id="nav-preboot" onclick="setPMView('preboot',this);loadPmPreBootReport();closeMobileNav()">Pre-Bootcamp Report</div>
@@ -1932,7 +1933,8 @@ body.mobile-nav-open{overflow:hidden}
           <button type="button" class="mobile-menu-btn" onclick="toggleMobileNav('tech')" aria-label="Open menu">☰</button>
           <div class="topbar-grow"><div class="topbar-title">ATA Progress</div><div class="topbar-sub">Due every Thursday</div></div>
           <button type="button" class="admin-chrome-btn" style="padding:7px 12px;font-size:12px" onclick="showTechHome()">Close</button>
-          <button type="button" class="admin-chrome-btn" id="ata-admin-back-btn" style="display:none;padding:7px 12px;font-size:12px" onclick="exitTechView()">Back</button>
+          <button type="button" class="admin-chrome-btn" id="ata-admin-back-btn" style="display:none;padding:7px 12px;font-size:12px" onclick="exitTechView()">PM View</button>
+          <button type="button" class="admin-chrome-btn" id="ata-admin-alt-btn" style="display:none;padding:7px 12px;font-size:12px" onclick="exitTechViewToAdmin()">Admin Page</button>
           <button type="button" class="admin-chrome-btn" id="ata-admin-switch-btn" style="display:none;padding:7px 12px;font-size:12px" onclick="switchAdminTechView()">Change Technician</button>
           <button type="button" class="btn" style="padding:7px 12px;font-size:12px;background:#1B3A6B" onclick="ataDownloadSelfPdf()">⬇ Download PDF</button>
         </div>
@@ -3632,7 +3634,7 @@ async function saveTrainingFocus(){
 
 let currentRole=null,currentRegion=null,currentTechId=null,currentTechName=null,currentToken=null;
 let regionTechs=[],qAnswers={},qProjectJobs={},qNebbStatus='',azureEmailAddr=null,qForceRerateComplete=false;
-let userIsAdmin=false,currentDetailIdx=null,techViewBackPage='pg-pm',techViewMode=null;
+let userIsAdmin=false,userIsLeadTech=false,leadTechRegions=[],currentDetailIdx=null,techViewBackPage='pg-pm',techViewMode=null;
 let sbClient=null,sbAccessToken=null;
 let weeklyData=null,weeklyLinkToken=null,weeklyLinkRegion=null,weeklyPublicMode=false,weeklyPublicViewerId=null;
 /** Public share-link viewers allowed to see past Weekly Evaluation notes (name match). */
@@ -3803,7 +3805,8 @@ async function tryRestoreSession(pref,registryRole){
     return true;
   }
   if(pref.role==='pm'){
-    if(!(isAdmin||isPm)||!pref.region)return false;
+    if(!(isAdmin||isPm||userIsLeadTech)||!pref.region)return false;
+    if(userIsLeadTech&&leadTechRegions.indexOf(pref.region)<0)return false;
     const sel=document.getElementById('region-sel');
     if(sel)sel.value=pref.region;
     // Reuse PM login without flashing the region picker.
@@ -3812,6 +3815,7 @@ async function tryRestoreSession(pref,registryRole){
       if(!token)return false;
       currentRole='pm';currentRegion=pref.region;currentToken=token;
       setPmRegionLabels(pref.region);
+      syncLeadTechPmChrome();
       await loadPMDashboard();
       showPage('pg-pm');
       saveSessionPref();
@@ -3865,6 +3869,7 @@ async function handleSession(session){
   // Reveal role buttons based on the server-verified role:
   //   admin -> Admin + Project Manager (Tech View is opened from the Admin page),
   //   pm -> Project Manager only,
+  //   lead tech (named on another technician's Lead Tech field) -> Project Manager for those regions + Technician,
   //   everyone else with a technician profile -> Technician only.
   try{
     const access=await rpc('app_access_status',{});
@@ -3873,7 +3878,7 @@ async function handleSession(session){
       showPage('pg-no-access');
       return;
     }
-    applyRoleButtons(access.registry_role);
+    applyRoleButtons(access.registry_role,access);
     if(await tryRestoreSession(loadSessionPref(),access.registry_role))return;
     showPage('pg-role');
   }catch(e){
@@ -3891,13 +3896,24 @@ async function handleSession(session){
   }
 }
 
-function applyRoleButtons(role){
+function parseLeadRegions(access){
+  let raw=access&&access.lead_regions;
+  if(typeof raw==='string'){
+    try{raw=JSON.parse(raw);}catch(e){raw=[];}
+  }
+  if(!Array.isArray(raw))return [];
+  return raw.map(r=>String(r||'').trim()).filter(Boolean);
+}
+function applyRoleButtons(role,access){
   const isAdmin=(role==='admin');
   const isPm=(role==='pm');
   userIsAdmin=isAdmin;
+  const regions=parseLeadRegions(access);
+  userIsLeadTech=!!(access&&access.is_lead_tech)&&!isAdmin&&!isPm&&regions.length>0;
+  leadTechRegions=userIsLeadTech?regions:[];
   document.getElementById('role-admin-btn').style.display=isAdmin?'':'none';
-  document.getElementById('role-pm-btn').style.display=(isAdmin||isPm)?'':'none';
-  // Technicians only — admins open Tech View from the Admin page instead.
+  document.getElementById('role-pm-btn').style.display=(isAdmin||isPm||userIsLeadTech)?'':'none';
+  // Technicians only — admins open Tech View from the Admin page. Lead techs keep both.
   document.getElementById('role-tech-btn').style.display=(isAdmin||isPm)?'none':'';
 }
 
@@ -3920,6 +3936,13 @@ function showRoleError(msg){
 async function chooseRole(role){
   if(role==='pm'){
     document.getElementById('region-err').style.display='none';
+    applyPmRegionChoices();
+    if(userIsLeadTech&&leadTechRegions.length===1){
+      const sel=document.getElementById('region-sel');
+      if(sel)sel.value=leadTechRegions[0];
+      await submitRegion();
+      return;
+    }
     showPage('pg-region');
     return;
   }
@@ -3953,12 +3976,18 @@ async function submitRegion(){
   const btn=document.getElementById('region-continue-btn');
   const region=document.getElementById('region-sel').value;
   err.style.display='none';
+  if(userIsLeadTech&&leadTechRegions.indexOf(region)<0){
+    err.textContent='That region is not one where you are the lead tech.';
+    err.style.display='block';
+    return;
+  }
   btn.disabled=true;
   try{
     const token=await rpc('app_pm_azure_login',{p_region:region});
     if(!token){err.textContent='No access for this region. Contact your admin.';err.style.display='block';return;}
     currentRole='pm';currentRegion=region;currentToken=token;
     setPmRegionLabels(region);
+    syncLeadTechPmChrome();
     saveSessionPref();
     await loadPMDashboard();
     showPage('pg-pm');
@@ -3971,9 +4000,9 @@ async function submitRegion(){
 
 function setPmRegionLabels(region){
   const title=document.getElementById('pm-dash-title');
-  if(title)title.textContent=(REGION_LABELS[region]||region)+' — Dashboard';
+  if(title)title.textContent=regionLabel(region)+' — Dashboard';
   const cmp=document.getElementById('compare-sub');
-  if(cmp)cmp.textContent='Latest scores — '+(REGION_LABELS[region]||region);
+  if(cmp)cmp.textContent='Latest scores — '+regionLabel(region);
   const sw=document.getElementById('pm-region-switch');
   if(sw)sw.value=region;
   const sb=document.getElementById('sb-region-select');
@@ -3986,10 +4015,75 @@ function syncPmRegionControls(region){
   const sb=document.getElementById('sb-region-select');
   if(sb)sb.value=region;
 }
+let pmRegionOptionsHtml=null;
+function pmRegionSelects(){
+  return ['region-sel','sb-region-select','pm-region-switch'].map(id=>document.getElementById(id)).filter(Boolean);
+}
+function applyPmRegionChoices(){
+  const seed=document.getElementById('region-sel');
+  if(pmRegionOptionsHtml==null&&seed)pmRegionOptionsHtml=seed.innerHTML;
+  const limited=userIsLeadTech&&leadTechRegions.length>0;
+  const allowed=new Set(leadTechRegions);
+  pmRegionSelects().forEach(sel=>{
+    const prev=sel.value;
+    if(!limited){
+      if(pmRegionOptionsHtml!=null)sel.innerHTML=pmRegionOptionsHtml;
+    }else{
+      const holder=document.createElement('select');
+      holder.innerHTML=pmRegionOptionsHtml||'';
+      sel.innerHTML=[...holder.options].filter(o=>allowed.has(o.value)).map(o=>`<option value="${adminEsc(o.value)}">${adminEsc(o.textContent)}</option>`).join('');
+    }
+    const want=currentRegion||prev;
+    if(want&&[...sel.options].some(o=>o.value===want))sel.value=want;
+  });
+  const mine=document.getElementById('nav-my-progress');
+  if(mine)mine.style.display=userIsLeadTech?'':'none';
+  const sub=document.querySelector('#pm-view-dashboard .topbar-sub');
+  if(sub)sub.textContent=userIsLeadTech?'Lead Tech':'Project Manager';
+}
+function syncLeadTechPmChrome(){
+  applyPmRegionChoices();
+}
+async function openLeadTechPmView(){
+  if(!userIsLeadTech||!leadTechRegions.length)return;
+  applyPmRegionChoices();
+  if(leadTechRegions.length===1){
+    await openPmForRegion(leadTechRegions[0]);
+    syncLeadTechPmChrome();
+    return;
+  }
+  const sel=document.getElementById('region-sel');
+  if(sel&&leadTechRegions.indexOf(sel.value)<0)sel.value=leadTechRegions[0];
+  document.getElementById('region-err').style.display='none';
+  showPage('pg-region');
+}
+async function openLeadTechSelfView(){
+  try{
+    const token=await rpc('app_tech_azure_login',{});
+    if(!token){alert('Could not open your technician page.');return;}
+    currentRole='tech';
+    currentToken=token;
+    currentTechId=null;
+    currentTechName=null;
+    techViewMode=null;
+    techViewBackPage=null;
+    saveSessionPref();
+    showPage('pg-tech');
+    await loadTechHome();
+  }catch(e){
+    alert('Could not open your technician page.');
+    console.error(e);
+  }
+}
 
 // Switch regions without leaving the PM dashboard.
 async function switchRegion(region){
   if(!region||region===currentRegion)return;
+  if(userIsLeadTech&&leadTechRegions.indexOf(region)<0){
+    alert('That region is not one where you are the lead tech.');
+    syncPmRegionControls(currentRegion);
+    return;
+  }
   const prev=currentRegion;
   try{
     const token=await rpc('app_pm_azure_login',{p_region:region});
@@ -4033,6 +4127,7 @@ function azureSetupError(e){
 
 async function doLogout(){
   currentRole=null;currentRegion=null;currentTechId=null;currentToken=null;azureEmailAddr=null;techViewMode=null;
+  userIsAdmin=false;userIsLeadTech=false;leadTechRegions=[];
   clearSessionPref();
   document.getElementById('login-err').style.display='none';
   try{if(sbClient)await sbClient.auth.signOut();}catch(e){console.warn('sign out',e);}
@@ -4202,7 +4297,10 @@ async function confirmAdminTechViewPicker(){
 }
 
 function regionLabel(code){
-  return(typeof REGION_LABELS!=='undefined'&&REGION_LABELS[code])?REGION_LABELS[code]:(code||'—');
+  if(typeof REGION_LABELS!=='undefined'&&REGION_LABELS&&REGION_LABELS[code])return REGION_LABELS[code];
+  const row=(typeof ADMIN_REGIONS!=='undefined'?ADMIN_REGIONS:[]).find(r=>r[0]===code);
+  if(row)return row[1];
+  return code||'—';
 }
 
 function reportDaysClass(days){
@@ -4920,7 +5018,7 @@ async function loadPmNebbReport(){
   if(!wrap)return;
   if(err)err.style.display='none';
   const regionLbl=document.getElementById('pm-nebb-region-label');
-  if(regionLbl)regionLbl.textContent=REGION_LABELS[currentRegion]||currentRegion||'your region';
+  if(regionLbl)regionLbl.textContent=currentRegion?regionLabel(currentRegion):'your region';
   wrap.innerHTML='<div class="admin-empty" style="padding:12px">Loading…</div>';
   pmNebbReportDate=new Date();
   const dateLabel=document.getElementById('pm-nebb-report-date-label');
@@ -12318,8 +12416,14 @@ function pmTechNavSelectHtml(){
   return`<span class="pm-tech-nav">
     <select class="pm-tech-nav-select" id="pm-tech-nav-select" aria-label="Select technician" onchange="pmSelectTechFromNav(this.value)">${opts}</select>
     <button type="button" class="btn btn-outline pm-tech-nav-btn" ${multi?'':'disabled'} onclick="pmNavAdjacent(1)">Next</button>
-    <button type="button" class="btn btn-outline tech-home-back-btn" onclick="exitTechView()">Home Page</button>
+    ${techViewDestinationButtonsHtml()}
   </span>`;
+}
+function techViewDestinationButtonsHtml(className){
+  const cls=className||'btn btn-outline tech-home-back-btn';
+  const pm=`<button type="button" class="${cls}" onclick="exitTechViewToPm()">PM View</button>`;
+  if(!userIsAdmin)return pm;
+  return pm+`<button type="button" class="${cls}" onclick="exitTechViewToAdmin()">Admin Page</button>`;
 }
 async function pmSelectTechFromNav(idx){
   const i=Number(idx);
@@ -12453,7 +12557,7 @@ function adminTechViewChromeHtml(){
   const changeBtn=techViewBackPage==='pg-admin'
     ?`<button type="button" class="admin-chrome-btn" onclick="switchAdminTechView()">Change Technician</button>`
     :'';
-  return`${editBtn}${changeBtn}<button type="button" class="admin-chrome-btn" onclick="exitTechView()">Back</button>`;
+  return`${editBtn}${changeBtn}${techViewDestinationButtonsHtml('admin-chrome-btn')}`;
 }
 function updateTechViewAdminChrome(){
   const on=!!techViewMode;
@@ -12462,7 +12566,7 @@ function updateTechViewAdminChrome(){
   const pgTech=document.getElementById('pg-tech');
   if(pgTech)pgTech.classList.toggle('tech-pm-embed',fromPm);
   const box=document.getElementById('tech-admin-switch');
-  // Sidebar chrome is for Admin edit/view only; PM uses topbar Home Page.
+  // Sidebar chrome is for Admin edit/view only; the technician header has PM View / Admin Page.
   if(box)box.classList.toggle('visible',fromAdmin&&!fromPm);
   const editBtn=document.getElementById('tech-admin-edit-btn');
   if(editBtn)editBtn.style.display=(fromAdmin&&!fromPm&&userIsAdmin)?'':'none';
@@ -12471,12 +12575,88 @@ function updateTechViewAdminChrome(){
   const ataBack=document.getElementById('ata-admin-back-btn');
   if(ataBack){
     ataBack.style.display=on?'':'none';
-    ataBack.textContent=fromPm?'Home Page':(techViewBackPage==='pg-admin'?'Back to admin':'Back');
+    if(fromPm){
+      ataBack.textContent='PM View';
+      ataBack.onclick=function(){exitTechViewToPm();};
+    }else if(techViewBackPage==='pg-admin'){
+      ataBack.textContent='Admin Page';
+      ataBack.onclick=function(){exitTechViewToAdmin();};
+    }else{
+      ataBack.textContent='Back';
+      ataBack.onclick=function(){exitTechView();};
+    }
+  }
+  const ataAlt=document.getElementById('ata-admin-alt-btn');
+  if(ataAlt){
+    const showAlt=on&&!!userIsAdmin&&(fromPm||techViewBackPage==='pg-admin');
+    ataAlt.style.display=showAlt?'':'none';
+    if(fromPm){
+      ataAlt.textContent='Admin Page';
+      ataAlt.onclick=function(){exitTechViewToAdmin();};
+    }else{
+      ataAlt.textContent='PM View';
+      ataAlt.onclick=function(){exitTechViewToPm();};
+    }
   }
   const ataSwitch=document.getElementById('ata-admin-switch-btn');
   if(ataSwitch)ataSwitch.style.display=(fromAdmin&&techViewBackPage==='pg-admin')?'':'none';
   const backBtn=document.getElementById('tech-admin-back-btn');
-  if(backBtn)backBtn.textContent=techViewBackPage==='pg-admin'?'Back to admin':'Back';
+  if(backBtn)backBtn.textContent=techViewBackPage==='pg-admin'?'Admin Page':'PM View';
+}
+function resetTechViewState(){
+  techViewMode=null;
+  techViewBackPage=null;
+  ataTechSelfData=null;
+  currentDetailIdx=null;
+  currentTechData=null;
+  const pgTech=document.getElementById('pg-tech');
+  if(pgTech)pgTech.classList.remove('tech-pm-embed');
+  updateTechViewAdminChrome();
+}
+function exitTechViewToPm(){
+  const region=currentRegion||(currentTechData&&currentTechData.region)||null;
+  const token=currentToken;
+  if(currentRole==='pm'&&token){
+    resetTechViewState();
+    currentRole='pm';
+    currentToken=token;
+    if(region)currentRegion=region;
+    saveSessionPref();
+    showPage('pg-pm');
+    if(region)setPmRegionLabels(region);
+    closePmTechProgress();
+    return;
+  }
+  openPmForRegion(region);
+}
+async function openPmForRegion(region){
+  if(!region){alert('This technician has no region, so PM View cannot open.');return;}
+  try{
+    const token=await rpc('app_pm_azure_login',{p_region:region});
+    if(!token)throw new Error('No access for this region.');
+    resetTechViewState();
+    currentRole='pm';
+    currentRegion=region;
+    currentToken=token;
+    currentTechId=null;
+    currentTechName=null;
+    setPmRegionLabels(region);
+    syncLeadTechPmChrome();
+    saveSessionPref();
+    showPage('pg-pm');
+    await loadPMDashboard();
+    setPMView('dashboard',document.getElementById('nav-dashboard'));
+  }catch(e){
+    alert('Could not open PM View. '+(e.message||'Try again.'));
+  }
+}
+function exitTechViewToAdmin(){
+  resetTechViewState();
+  currentToken=null;
+  currentTechId=null;
+  currentTechName=null;
+  currentRegion=null;
+  openAdmin();
 }
 function switchAdminTechView(){
   const reopen=techViewBackPage==='pg-admin';
@@ -12485,26 +12665,8 @@ function switchAdminTechView(){
   if(reopen)openAdminTechViewPicker();
 }
 function exitTechView(){
-  const back=techViewBackPage;
-  techViewMode=null;
-  ataTechSelfData=null;
-  const pgTech=document.getElementById('pg-tech');
-  if(pgTech)pgTech.classList.remove('tech-pm-embed');
-  updateTechViewAdminChrome();
-  if(back==='pg-admin'){
-    currentToken=null;
-    currentTechId=null;
-    currentTechName=null;
-    currentRegion=null;
-    currentRole='admin';
-    showPage('pg-admin');
-    loadAdminLists();
-    return;
-  }
-  showPage('pg-pm');
-  currentDetailIdx=null;
-  currentTechData=null;
-  closePmTechProgress();
+  if(techViewBackPage==='pg-admin')exitTechViewToAdmin();
+  else exitTechViewToPm();
 }
 
 function skillCatalogLabelHtml(sk){
@@ -13364,6 +13526,7 @@ function renderTechHome(t,opts){
     ?pmTechNavSelectHtml()
     :(!readOnly
       ?`<span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          ${(!adminEdit&&userIsLeadTech&&!techViewMode)?`<button type="button" class="btn btn-outline tech-home-back-btn" onclick="openLeadTechPmView()">PM View</button>`:''}
           ${adminEdit?'':`<button type="button" class="btn btn-outline tech-home-back-btn" onclick="doLogout()">Sign out</button>`}
         </span>`
       :'');
