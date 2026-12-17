@@ -815,7 +815,11 @@ button.sb-nav{width:100%;border:none;background:transparent;font-family:inherit;
 .weekly-table th.weekly-su-col{width:48px;max-width:52px;padding:8px 3px;text-align:center;white-space:normal;line-height:1.15;height:2.6em;vertical-align:middle;hyphens:none}
 .weekly-table td.weekly-su-col{width:48px;max-width:52px;padding:8px 2px;text-align:center;white-space:nowrap;vertical-align:middle}
 .weekly-table th.weekly-date-col,.weekly-table td.weekly-date-col{width:72px;white-space:nowrap;padding-left:8px;padding-right:6px}
-.weekly-table td.weekly-comment,.weekly-table td.weekly-plan{white-space:pre-wrap;line-height:1.45;max-width:280px}
+.weekly-table td.weekly-comment,.weekly-table td.weekly-plan{white-space:pre-wrap;line-height:1.45;min-width:180px;max-width:320px}
+.weekly-table th.weekly-plan-col{white-space:normal;line-height:1.25;min-width:140px}
+.weekly-note-edit{width:100%;min-height:68px;box-sizing:border-box;padding:6px 8px;border:1.5px solid #d8e0ec;border-radius:8px;font:inherit;font-size:12px;line-height:1.4;resize:vertical;background:#fff;color:#1a1a2e}
+.weekly-note-edit:focus{outline:none;border-color:#1B3A6B}
+.weekly-note-edit.weekly-note-saved{border-color:#0F6E56;background:#f3faf7}
 .weekly-form{display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:#f4fbf7;border-bottom:1px solid #cfe8dc}
 .weekly-form label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;color:#555;min-width:0}
 .weekly-form input,.weekly-form select,.weekly-form textarea{padding:8px 10px;border:1.5px solid #d8e0ec;border-radius:9px;font-size:13px;font-family:inherit;background:#fff;width:100%;box-sizing:border-box}
@@ -11584,8 +11588,8 @@ function buildWeeklyRosterHtml(data,opts){
       <td class="weekly-su-col">${weeklySuBadge(u.rating_effort)}</td>
       <td class="weekly-su-col">${weeklySuBadge(u.rating_engagement)}</td>
       <td class="weekly-su-col">${weeklySuBadge(u.rating_teamwork)}</td>
-      <td class="weekly-comment">${adminEsc(u.comment||'—')}</td>
-      <td class="weekly-plan">${adminEsc(u.action_plan||'—')}</td>
+      <td class="weekly-comment"><textarea class="weekly-note-edit" data-update="${u.id}" data-field="comment" rows="3" aria-label="Comment" onblur="weeklySaveUpdateNotes(${u.id})">${adminEsc(u.comment||'')}</textarea></td>
+      <td class="weekly-plan"><textarea class="weekly-note-edit" data-update="${u.id}" data-field="plan" rows="3" aria-label="Next Week's Action Plan" onblur="weeklySaveUpdateNotes(${u.id})">${adminEsc(u.action_plan||'')}</textarea></td>
       <td style="white-space:nowrap"><button type="button" class="sk-mini del" onclick="weeklyDeleteUpdate(${u.id})">Delete</button></td>
     </tr>`).join('')
       :`<tr><td colspan="11" style="color:#999">No evaluations yet.</td></tr>`;
@@ -11597,7 +11601,7 @@ function buildWeeklyRosterHtml(data,opts){
     const historyBlock=showHistory
       ?`<div style="overflow-x:auto">
           <table class="weekly-table">
-            <thead><tr><th class="weekly-date-col">Date</th><th>Training Tech</th><th>Training Tech 2</th>${ratingHeads}<th>Comment</th><th>Action Plan</th><th></th></tr></thead>
+            <thead><tr><th class="weekly-date-col">Date</th><th>Training Tech</th><th>Training Tech 2</th>${ratingHeads}<th>Comment</th><th class="weekly-plan-col">Next Week's Action Plan</th><th></th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>`
@@ -11621,7 +11625,7 @@ function buildWeeklyRosterHtml(data,opts){
           ${weeklyRatingsFormHtml(r.tech_id)}
           <div class="weekly-form-notes">
             <label>Comment<textarea name="comment" placeholder="Summary of Tech's performance this week." required></textarea></label>
-            <label>Action plan<textarea name="plan" placeholder="Next steps / focus"></textarea></label>
+            <label>Next Week's Action Plan<textarea name="plan" placeholder="What should this tech focus on next week?"></textarea></label>
           </div>
         </form>
         ${historyBlock}
@@ -11775,6 +11779,82 @@ async function weeklySubmitUpdate(ev,techId){
     weeklyRerenderRoster({keepOpenTechId:techId});
   }catch(e){
     alert('Could not save update. '+(e.message||'Try again.'));
+  }
+}
+function weeklyFindUpdate(updateId){
+  const roster=weeklyData&&weeklyData.roster||[];
+  for(const r of roster){
+    const u=(r.updates||[]).find(x=>String(x.id)===String(updateId));
+    if(u)return u;
+  }
+  return null;
+}
+const weeklyNoteSaveState={};
+async function weeklySaveUpdateNotes(updateId){
+  const key=String(updateId);
+  if(weeklyNoteSaveState[key]){weeklyNoteSaveState[key].again=true;return;}
+  weeklyNoteSaveState[key]={again:false};
+  try{
+    do{
+      weeklyNoteSaveState[key].again=false;
+      await weeklySaveUpdateNotesOnce(updateId);
+    }while(weeklyNoteSaveState[key]&&weeklyNoteSaveState[key].again);
+  }finally{
+    delete weeklyNoteSaveState[key];
+  }
+}
+async function weeklySaveUpdateNotesOnce(updateId){
+  const row=weeklyFindUpdate(updateId);
+  const commentEl=document.querySelector(`textarea.weekly-note-edit[data-update="${updateId}"][data-field="comment"]`);
+  const planEl=document.querySelector(`textarea.weekly-note-edit[data-update="${updateId}"][data-field="plan"]`);
+  if(!row||!commentEl||!planEl)return;
+  const comment=commentEl.value;
+  const plan=planEl.value;
+  const prevComment=row.comment||'';
+  const prevPlan=row.action_plan||'';
+  if(comment===prevComment&&plan===prevPlan)return;
+  if(!String(comment).trim()){
+    alert('Comment cannot be empty.');
+    commentEl.value=prevComment;
+    return;
+  }
+  try{
+    const raw=await rpc('app_weekly_edit_notes',{
+      p_session_token:weeklyPublicMode?null:currentToken,
+      p_link_token:weeklyPublicMode?weeklyLinkToken:null,
+      p_update_id:updateId,
+      p_comment:comment,
+      p_action_plan:plan
+    });
+    const next=weeklyPreparePublicData(raw);
+    const saved=(()=>{
+      const roster=next&&next.roster||[];
+      for(const r of roster){
+        const u=(r.updates||[]).find(x=>String(x.id)===String(updateId));
+        if(u)return u;
+      }
+      return null;
+    })();
+    if(saved){
+      row.comment=saved.comment||'';
+      row.action_plan=saved.action_plan||'';
+    }else{
+      row.comment=comment.trim();
+      row.action_plan=plan.trim();
+    }
+    if(commentEl.value===comment)commentEl.value=row.comment||'';
+    if(planEl.value===plan)planEl.value=row.action_plan||'';
+    commentEl.classList.add('weekly-note-saved');
+    planEl.classList.add('weekly-note-saved');
+    setTimeout(()=>{
+      commentEl.classList.remove('weekly-note-saved');
+      planEl.classList.remove('weekly-note-saved');
+    },1200);
+  }catch(e){
+    const msg=e&&e.message||'';
+    alert('Could not save. '+(msg.includes('app_weekly_edit_notes')?'Run supabase/weekly-edit-notes.sql in Supabase, then try again.':(msg||'Try again.')));
+    commentEl.value=prevComment;
+    planEl.value=prevPlan;
   }
 }
 async function weeklyDeleteUpdate(updateId){
