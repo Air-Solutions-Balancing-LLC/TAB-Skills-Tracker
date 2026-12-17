@@ -1707,6 +1707,7 @@ body.mobile-nav-open{overflow:hidden}
         <div class="sb-nav" id="nav-ata" onclick="setPMView('ata',this);loadPmAta();closeMobileNav()">ATA Progress</div>
       </div>
       <div class="sb-footer">
+        <div class="sb-logout" id="pm-admin-back" style="display:none" onclick="goAdminFromPm()">← Admin Page</div>
         <div class="sb-logout" onclick="doLogout()">🚪 Sign out</div>
       </div>
     </div>
@@ -1715,6 +1716,7 @@ body.mobile-nav-open{overflow:hidden}
         <div class="topbar">
           <button type="button" class="mobile-menu-btn" onclick="toggleMobileNav('pm')" aria-label="Open menu">☰</button>
           <div class="topbar-grow"><div class="topbar-title" id="pm-dash-title">Team Dashboard</div><div class="topbar-sub">Project Manager</div></div>
+          <button type="button" class="admin-chrome-btn" id="pm-admin-topbar-btn" style="display:none;margin-right:8px" onclick="goAdminFromPm()">Admin Page</button>
           <select id="pm-region-switch" class="pm-region-switch" onchange="switchRegion(this.value)" title="Switch region" aria-label="Switch region">
             <option value="ALL">All Regions</option>
             <option value="IM">Intermountain</option>
@@ -4093,9 +4095,25 @@ function applyPmRegionChoices(){
   if(mine)mine.style.display=userIsLeadTech?'':'none';
   const sub=document.querySelector('#pm-view-dashboard .topbar-sub');
   if(sub)sub.textContent=userIsLeadTech?'Lead Tech':'Project Manager';
+  const adminBack=document.getElementById('pm-admin-back');
+  if(adminBack)adminBack.style.display=userIsAdmin?'':'none';
+  const adminTop=document.getElementById('pm-admin-topbar-btn');
+  if(adminTop)adminTop.style.display=userIsAdmin?'':'none';
 }
 function syncLeadTechPmChrome(){
   applyPmRegionChoices();
+}
+function goAdminFromPm(){
+  if(!userIsAdmin)return;
+  closeMobileNav();
+  currentToken=null;
+  currentTechId=null;
+  currentTechName=null;
+  currentDetailIdx=null;
+  currentTechData=null;
+  techViewMode=null;
+  techViewBackPage=null;
+  openAdmin();
 }
 async function openLeadTechPmView(){
   if(!userIsLeadTech||!leadTechRegions.length)return;
