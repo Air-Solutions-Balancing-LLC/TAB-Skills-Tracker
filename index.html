@@ -203,6 +203,23 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;f
 .training-focus-goal.empty{color:#9aa8bc;font-weight:500;font-style:italic}
 .training-focus-dates{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:12px;font-size:12px;color:#4a5d78}
 .training-focus-dates strong{color:#1B3A6B;font-weight:700}
+.training-focus-edit{display:flex;flex-direction:column;gap:10px}
+.training-focus-edit textarea{width:100%;min-height:88px;box-sizing:border-box;padding:10px 12px;border:1.5px solid #d7e4f7;border-radius:10px;font:inherit;font-size:14px;line-height:1.45;resize:vertical;background:#fff;color:#1a1a2e}
+.training-focus-edit textarea:focus,.training-focus-edit input:focus{outline:none;border-color:#1B3A6B;box-shadow:0 0 0 3px rgba(27,58,107,0.08)}
+.training-focus-edit-dates{display:flex;flex-wrap:wrap;gap:10px 14px}
+.training-focus-edit-dates label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;color:#1B3A6B;min-width:150px}
+.training-focus-edit-dates input{padding:8px 10px;border:1.5px solid #d7e4f7;border-radius:9px;font:inherit;font-size:13px;font-weight:600;color:#1a1a2e;background:#fff}
+.training-focus-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}
+.training-focus-hint{font-size:12px;color:#5a6b82;line-height:1.4;margin:0 0 10px}
+.q-goals-preview{background:#fff;border:1px solid #e4ebf5;border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.q-goals-preview .goal-text{font-size:14px;font-weight:600;color:#1a1a2e;white-space:pre-wrap;line-height:1.45}
+.q-goals-preview .goal-text.empty{color:#9aa8bc;font-weight:500;font-style:italic}
+.q-goals-preview .goal-dates{margin-top:8px;font-size:12px;color:#4a5d78;display:flex;flex-wrap:wrap;gap:8px 16px}
+.q-goals-choice{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px}
+.q-goals-choice label{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1.5px solid #d7e4f7;border-radius:10px;background:#fff;cursor:pointer;font-size:13px;font-weight:600;color:#1B3A6B}
+.q-goals-choice label:has(input:checked){border-color:#1B3A6B;background:#EEF4FF}
+.q-goals-editor{display:none}
+.q-goals-editor.open{display:block}
 @media(max-width:560px){
   .edit-deck-grid{grid-template-columns:1fr}
   .edit-deck{max-height:96vh;border-radius:14px}
@@ -3604,19 +3621,40 @@ async function mergeEntryIntoTrainingGoal(kind,id){
   }
 }
 function trainingGoalHistoryToggleHtml(){
-  return`<button type="button" class="admin-chrome-btn" style="margin-top:10px;padding:6px 10px;font-size:12px" onclick="toggleTrainingGoalHistory()">Goal history</button>
+  return`<button type="button" class="admin-chrome-btn" style="padding:6px 10px;font-size:12px" onclick="toggleTrainingGoalHistory()">Goal history</button>
     <div id="training-goal-history" style="display:none;margin-top:8px"></div>`;
+}
+function canEditTrainingGoals(){
+  // Anyone on a technician page can edit goals; the RPC enforces who is allowed to save.
+  return !!(currentTechData&&currentTechData.id);
 }
 function renderTrainingFocusHtml(t){
   const focusText=(t.training_focus||'').trim();
+  if(!canEditTrainingGoals()){
+    return`<div class="training-focus-card">
+      <div class="training-focus-label">Training Goals</div>
+      <div class="training-focus-goal${focusText?'':' empty'}">${focusText?adminEsc(focusText):'No training goals set yet.'}</div>
+      <div class="training-focus-dates">
+        <span><strong>Start:</strong> ${fmtDateFull(t.training_goal_start)||'—'}</span>
+        <span><strong>Target Date:</strong> ${fmtDateFull(t.training_goal_end)||'—'}</span>
+      </div>
+      ${trainingGoalHistoryToggleHtml()}
+    </div>`;
+  }
   return`<div class="training-focus-card">
     <div class="training-focus-label">Training Goals</div>
-    <div class="training-focus-goal${focusText?'':' empty'}">${focusText?adminEsc(focusText):'No training goals set yet.'}</div>
-    <div class="training-focus-dates">
-      <span><strong>Start:</strong> ${fmtDateFull(t.training_goal_start)||'—'}</span>
-      <span><strong>Target Date:</strong> ${fmtDateFull(t.training_goal_end)||'—'}</span>
+    <p class="training-focus-hint">Technicians, PMs, and admins can update the goal, start date, and target date.</p>
+    <div class="training-focus-edit">
+      <textarea id="home-training-focus" maxlength="2000" placeholder="What should this technician focus on right now?" aria-label="Training goals">${adminEsc(focusText)}</textarea>
+      <div class="training-focus-edit-dates">
+        <label>Start<input type="date" id="home-training-start" value="${adminEsc(adminDateInputValue(t.training_goal_start))}"></label>
+        <label>Target Date<input type="date" id="home-training-end" value="${adminEsc(adminDateInputValue(t.training_goal_end))}"></label>
+      </div>
+      <div class="training-focus-actions">
+        <button type="button" class="btn" style="background:#1B3A6B;padding:7px 14px;font-size:12px" onclick="saveTrainingFocus()">Save goals</button>
+      </div>
+      ${trainingGoalHistoryToggleHtml()}
     </div>
-    ${trainingGoalHistoryToggleHtml()}
   </div>`;
 }
 let trainingGoalHistoryOpen=false;
@@ -3655,36 +3693,77 @@ async function loadTrainingGoalHistory(){
     if(box&&trainingGoalHistoryOpen)box.innerHTML='<div style="font-size:12px;color:#888">Goal history is not available yet.</div>';
   }
 }
+async function saveTrainingFocusFromFields(focusEl,startEl,endEl,opts){
+  opts=opts||{};
+  if(!currentTechData||!currentTechData.id||!focusEl)return null;
+  const res=await rpc('app_save_training_focus',{
+    p_tech_id:currentTechData.id,
+    p_focus:focusEl.value||'',
+    p_goal_start:startEl?startEl.value:'',
+    p_goal_end:endEl?endEl.value:'',
+    p_token:currentToken||null
+  });
+  applyTrainingGoalSave(res);
+  refreshAtaStatusDisplays();
+  if(trainingGoalHistoryOpen)loadTrainingGoalHistory();
+  if(opts.silent)return res;
+  alert('Training goals saved.');
+  return res;
+}
 async function saveTrainingFocus(){
-  return;
   const focusEl=document.getElementById('home-training-focus');
   const startEl=document.getElementById('home-training-start');
   const endEl=document.getElementById('home-training-end');
   if(!focusEl)return;
   try{
-    const res=await rpc('app_save_training_focus',{
-      p_tech_id:currentTechData.id,
-      p_focus:focusEl.value||'',
-      p_goal_start:startEl?startEl.value:'',
-      p_goal_end:endEl?endEl.value:'',
-      p_token:currentToken||null
-    });
-    currentTechData.training_focus=(res&&res.training_focus)||'';
-    currentTechData.training_goal_start=(res&&res.training_goal_start)||null;
-    currentTechData.training_goal_end=(res&&res.training_goal_end)||null;
-    if(currentDetailIdx!==null&&regionTechs[currentDetailIdx]&&String(regionTechs[currentDetailIdx].id)===String(currentTechData.id)){
-      regionTechs[currentDetailIdx].training_focus=currentTechData.training_focus;
-      regionTechs[currentDetailIdx].training_goal_start=currentTechData.training_goal_start;
-      regionTechs[currentDetailIdx].training_goal_end=currentTechData.training_goal_end;
-    }
-    refreshAtaStatusDisplays();
-    if(trainingGoalHistoryOpen)loadTrainingGoalHistory();
-    alert('Training goals saved.');
+    await saveTrainingFocusFromFields(focusEl,startEl,endEl);
   }catch(e){
     const msg=e&&e.message||'';
-    alert('Could not save training goals. '+(msg.includes('app_save_training_focus')||/not authorized/i.test(msg)?'Only an admin can change training goals. Run supabase/training-goal-history.sql in Supabase, then try again.':(msg||'Try again.')));
+    alert('Could not save training goals. '+(msg.includes('app_save_training_focus')||/not authorized/i.test(msg)?'Run supabase/training-goal-edit-all.sql in Supabase, then try again.':(msg||'Try again.')));
     console.error(e);
   }
+}
+function assessmentGoalsSectionHtml(t){
+  const focusText=(t&&t.training_focus||'').trim();
+  return`<div class="q-section" id="q-sec-goals">
+    <div class="q-section-title">🎯 Training Goals</div>
+    <div class="q-section-sub">Review your current goals. If anything should change after this assessment, choose Update and edit them before you submit.</div>
+    <div class="q-goals-preview">
+      <div class="goal-text${focusText?'':' empty'}">${focusText?adminEsc(focusText):'No training goals set yet.'}</div>
+      <div class="goal-dates">
+        <span><strong>Start:</strong> ${fmtDateFull(t&&t.training_goal_start)||'—'}</span>
+        <span><strong>Target Date:</strong> ${fmtDateFull(t&&t.training_goal_end)||'—'}</span>
+      </div>
+    </div>
+    <div class="q-goals-choice">
+      <label><input type="radio" name="q-goals-choice" value="keep" checked onchange="toggleAssessmentGoalsEditor()"> Keep goals as they are</label>
+      <label><input type="radio" name="q-goals-choice" value="update" onchange="toggleAssessmentGoalsEditor()"> Update my training goals</label>
+    </div>
+    <div class="q-goals-editor" id="q-goals-editor">
+      <div class="training-focus-edit">
+        <textarea id="q-training-focus" maxlength="2000" placeholder="What should you focus on next?" aria-label="Training goals">${adminEsc(focusText)}</textarea>
+        <div class="training-focus-edit-dates">
+          <label>Start<input type="date" id="q-training-start" value="${adminEsc(adminDateInputValue(t&&t.training_goal_start))}"></label>
+          <label>Target Date<input type="date" id="q-training-end" value="${adminEsc(adminDateInputValue(t&&t.training_goal_end))}"></label>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function toggleAssessmentGoalsEditor(){
+  const choice=(document.querySelector('input[name="q-goals-choice"]:checked')||{}).value;
+  const editor=document.getElementById('q-goals-editor');
+  if(editor)editor.classList.toggle('open',choice==='update');
+}
+async function saveAssessmentGoalsIfRequested(){
+  const choice=(document.querySelector('input[name="q-goals-choice"]:checked')||{}).value;
+  if(choice!=='update')return false;
+  const focusEl=document.getElementById('q-training-focus');
+  const startEl=document.getElementById('q-training-start');
+  const endEl=document.getElementById('q-training-end');
+  if(!focusEl)return false;
+  await saveTrainingFocusFromFields(focusEl,startEl,endEl,{silent:true});
+  return true;
 }
 
 let currentRole=null,currentRegion=null,currentTechId=null,currentTechName=null,currentToken=null;
@@ -13917,6 +13996,7 @@ function renderQuestionnaire(){
       <div class="q-section-sub">Any challenges, suggestions, or things you want your PM to know?</div>
       <textarea class="q-comment" id="q-comment" placeholder="Share any thoughts about this assessment period..."></textarea>
     </div>
+    ${assessmentGoalsSectionHtml(currentTechData)}
     <div class="q-nav">
       <button type="button" class="btn btn-outline" onclick="showTechHome()">Cancel</button>
       <div class="q-nav-actions">
@@ -13926,6 +14006,7 @@ function renderQuestionnaire(){
     </div>`;
   updateProgress();
   renderTechSidebarNav();
+  toggleAssessmentGoalsEditor();
 }
 
 function setRating(id,val){
@@ -13950,7 +14031,9 @@ function updateProgress(){
 }
 
 async function submitAssessment(){
-  const comment=document.getElementById('q-comment').value.trim();
+  const commentEl=document.getElementById('q-comment');
+  const comment=commentEl&&commentEl.value?commentEl.value.trim():'';
+  const wantGoalUpdate=((document.querySelector('input[name="q-goals-choice"]:checked')||{}).value==='update');
   const payload={
     date:new Date().toISOString().split('T')[0],
     ...sectionAvgPayload(),
@@ -13959,6 +14042,16 @@ async function submitAssessment(){
   };
   try{
     await rpc('app_submit_assessment',{p_token:currentToken,p_payload:payload});
+    let goalsUpdated=false;
+    let goalsErr=null;
+    if(wantGoalUpdate){
+      try{
+        goalsUpdated=!!(await saveAssessmentGoalsIfRequested());
+      }catch(ge){
+        goalsErr=ge;
+        console.error('saveAssessmentGoalsIfRequested',ge);
+      }
+    }
     qAnswers={};
     qProjectJobs={};
     qNebbStatus='';
@@ -13967,9 +14060,13 @@ async function submitAssessment(){
     await loadTechHome();
     showTechHome();
     window.scrollTo(0,0);
+    if(goalsErr){
+      const gmsg=goalsErr.message||'';
+      alert('Assessment submitted, but training goals could not be saved. '+(gmsg.includes('app_save_training_focus')||/not authorized/i.test(gmsg)?'Run supabase/training-goal-edit-all.sql in Supabase, then update goals on My Progress.':(gmsg||'Update them on My Progress.')));
+    }
     if(currentTechData&&currentTechData.assessments&&currentTechData.assessments.length){
       openTechResultsView(currentTechData.assessments[currentTechData.assessments.length-1],{
-        submittedNote:'✅ Assessment submitted successfully! Your scores are shown below.'
+        submittedNote:'✅ Assessment submitted successfully! Your scores are shown below.'+(goalsUpdated?' Training goals were updated.':'')
       });
     }
   }catch(e){
