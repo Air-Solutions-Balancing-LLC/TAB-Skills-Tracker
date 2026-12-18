@@ -11838,7 +11838,7 @@ function buildWeeklyRosterHtml(data,opts){
       <td class="weekly-su-col">${weeklySuBadge(u.rating_teamwork)}</td>
       <td class="weekly-comment"><textarea class="weekly-note-edit" data-update="${u.id}" data-field="comment" rows="3" aria-label="Comment" onblur="weeklySaveUpdateNotes(${u.id})">${adminEsc(u.comment||'')}</textarea></td>
       <td class="weekly-plan"><textarea class="weekly-note-edit" data-update="${u.id}" data-field="plan" rows="3" aria-label="Next Week's Action Plan" onblur="weeklySaveUpdateNotes(${u.id})">${adminEsc(u.action_plan||'')}</textarea></td>
-      <td style="white-space:nowrap"><button type="button" class="sk-mini del" onclick="weeklyDeleteUpdate(${u.id})">Delete</button></td>
+      <td style="white-space:nowrap"><button type="button" class="sk-mini" data-save-update="${u.id}" onclick="weeklySaveUpdateNotes(${u.id},true)" style="margin-right:4px">Save</button><button type="button" class="sk-mini del" onclick="weeklyDeleteUpdate(${u.id})">Delete</button></td>
     </tr>`).join('')
       :`<tr><td colspan="11" style="color:#999">No evaluations yet.</td></tr>`;
     const formId='weekly-form-'+r.tech_id;
@@ -12038,34 +12038,37 @@ function weeklyFindUpdate(updateId){
   return null;
 }
 const weeklyNoteSaveState={};
-async function weeklySaveUpdateNotes(updateId){
+async function weeklySaveUpdateNotes(updateId,explicit){
   const key=String(updateId);
-  if(weeklyNoteSaveState[key]){weeklyNoteSaveState[key].again=true;return;}
-  weeklyNoteSaveState[key]={again:false};
+  if(weeklyNoteSaveState[key]){
+    weeklyNoteSaveState[key].again=true;
+    if(explicit)weeklyNoteSaveState[key].explicit=true;
+    return;
+  }
+  weeklyNoteSaveState[key]={again:false,explicit:!!explicit};
   try{
     do{
+      const runExplicit=!!weeklyNoteSaveState[key].explicit;
       weeklyNoteSaveState[key].again=false;
-      await weeklySaveUpdateNotesOnce(updateId);
+      weeklyNoteSaveState[key].explicit=false;
+      await weeklySaveUpdateNotesOnce(updateId,runExplicit);
     }while(weeklyNoteSaveState[key]&&weeklyNoteSaveState[key].again);
   }finally{
     delete weeklyNoteSaveState[key];
   }
 }
-async function weeklySaveUpdateNotesOnce(updateId){
+async function weeklySaveUpdateNotesOnce(updateId,explicit){
   const row=weeklyFindUpdate(updateId);
   const commentEl=document.querySelector(`textarea.weekly-note-edit[data-update="${updateId}"][data-field="comment"]`);
   const planEl=document.querySelector(`textarea.weekly-note-edit[data-update="${updateId}"][data-field="plan"]`);
+  const saveBtn=document.querySelector(`button[data-save-update="${updateId}"]`);
   if(!row||!commentEl||!planEl)return;
   const comment=commentEl.value;
   const plan=planEl.value;
   const prevComment=row.comment||'';
   const prevPlan=row.action_plan||'';
-  if(comment===prevComment&&plan===prevPlan)return;
-  if(!String(comment).trim()){
-    alert('Comment cannot be empty.');
-    commentEl.value=prevComment;
-    return;
-  }
+  if(!explicit&&comment===prevComment&&plan===prevPlan)return;
+  if(saveBtn){saveBtn.disabled=true;saveBtn.textContent='Saving…';}
   try{
     const raw=await rpc('app_weekly_edit_notes',{
       p_session_token:weeklyPublicMode?null:currentToken,
@@ -12094,15 +12097,18 @@ async function weeklySaveUpdateNotesOnce(updateId){
     if(planEl.value===plan)planEl.value=row.action_plan||'';
     commentEl.classList.add('weekly-note-saved');
     planEl.classList.add('weekly-note-saved');
+    if(saveBtn){saveBtn.disabled=false;saveBtn.textContent='Saved';}
     setTimeout(()=>{
       commentEl.classList.remove('weekly-note-saved');
       planEl.classList.remove('weekly-note-saved');
-    },1200);
+      if(saveBtn&&saveBtn.textContent==='Saved')saveBtn.textContent='Save';
+    },1400);
   }catch(e){
     const msg=e&&e.message||'';
     alert('Could not save. '+(msg.includes('app_weekly_edit_notes')?'Run supabase/weekly-edit-notes.sql in Supabase, then try again.':(msg||'Try again.')));
     commentEl.value=prevComment;
     planEl.value=prevPlan;
+    if(saveBtn){saveBtn.disabled=false;saveBtn.textContent='Save';}
   }
 }
 async function weeklyDeleteUpdate(updateId){
